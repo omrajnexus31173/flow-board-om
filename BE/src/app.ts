@@ -19,7 +19,11 @@ export function createApp() {
     helmet({
       contentSecurityPolicy: {
         useDefaults: true,
-        directives: { "img-src": ["'self'", "data:", "https:"] },
+        // Upgrading subresources to HTTPS only makes sense when the site itself is HTTPS.
+        directives: {
+          "img-src": ["'self'", "data:", "https:"],
+          "upgrade-insecure-requests": config.isProduction ? [] : null,
+        },
       },
       crossOriginResourcePolicy: { policy: "same-origin" },
     }),

@@ -16,6 +16,14 @@ describe("health", () => {
   });
 });
 
+describe("routing", () => {
+  it("returns a structured 404 for unknown API routes", async () => {
+    const res = await request(app).get("/api/does-not-exist");
+    expect(res.status).toBe(404);
+    expect(res.body.error.code).toBe("not_found");
+  });
+});
+
 describe("registration and login", () => {
   it("registers a user, returns an access token, and sets an httpOnly refresh cookie", async () => {
     const res = await request(app)
@@ -37,6 +45,12 @@ describe("registration and login", () => {
     expect(dupUser.status).toBe(409);
     const dupEmail = await request(app).post("/api/auth/register").send({ username: "bobby", email: "BOB@example.com", password: "Password123!" });
     expect(dupEmail.status).toBe(409);
+  });
+
+  it("requires a letter and a number in new passwords", async () => {
+    const res = await request(app).post("/api/auth/register").send({ username: "nopass", email: "np@example.com", password: "onlyletters" });
+    expect(res.status).toBe(400);
+    expect(res.body.error.message).toMatch(/letter and one number/);
   });
 
   it("validates input with structured 400 errors", async () => {

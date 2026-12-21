@@ -39,7 +39,7 @@ export function buildRouter(): Router {
 
   // ---- Protected workspace routes ----
   const protectedRouter = Router();
-  protectedRouter.use(authenticate);
+  protectedRouter.use(["/org", "/board", "/card"], authenticate);
 
   protectedRouter.get("/org/", asyncHandler(ws.orgs.list));
   protectedRouter.post("/org/create", asyncHandler(ws.orgs.create));
@@ -66,6 +66,7 @@ export function buildRouter(): Router {
 
   // Unknown API routes get a structured 404 instead of the SPA fallback.
   api.use((_req, res) => {
+    // Unknown API routes are a 404 regardless of authentication.
     res.status(404).json({ error: { code: "not_found", message: "Route not found" } });
   });
 

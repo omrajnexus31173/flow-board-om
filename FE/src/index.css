@@ -1,0 +1,142 @@
+@import "tailwindcss";
+
+/*
+ * Flow Board design tokens. Colors are CSS variables so light and dark themes
+ * share one set of component classes. Values follow the reference product:
+ * calm light canvas, ink text, blue primary, orange and green accents.
+ */
+@theme {
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Space Grotesk", "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "DM Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-canvas: var(--c-canvas);
+  --color-surface: var(--c-surface);
+  --color-surface-2: var(--c-surface-2);
+  --color-line: var(--c-line);
+  --color-line-strong: var(--c-line-strong);
+  --color-ink: var(--c-ink);
+  --color-ink-2: var(--c-ink-2);
+  --color-muted: var(--c-muted);
+  --color-primary: var(--c-primary);
+  --color-primary-hover: var(--c-primary-hover);
+  --color-primary-soft: var(--c-primary-soft);
+  --color-orange: #f5a53a;
+  --color-green: #36aa78;
+  --color-danger: #e5484d;
+  --color-danger-soft: var(--c-danger-soft);
+  --color-success-soft: var(--c-success-soft);
+  --color-navy: #0e1726;
+
+  --radius-sm: 6px;
+  --radius-md: 9px;
+  --radius-lg: 13px;
+
+  --shadow-card: 0 1px 2px rgb(15 23 42 / 0.05), 0 4px 16px rgb(15 23 42 / 0.05);
+  --shadow-pop: 0 12px 40px rgb(15 23 42 / 0.14);
+}
+
+:root {
+  --c-canvas: #f6f8fb;
+  --c-surface: #ffffff;
+  --c-surface-2: #f1f4f9;
+  --c-line: #e3e8f0;
+  --c-line-strong: #cfd7e3;
+  --c-ink: #172234;
+  --c-ink-2: #334155;
+  --c-muted: #667085;
+  --c-primary: #3a63f3;
+  --c-primary-hover: #2f52d8;
+  --c-primary-soft: #eef2ff;
+  --c-danger-soft: #fdecec;
+  --c-success-soft: #e8f6ef;
+}
+
+.dark {
+  --c-canvas: #0b1220;
+  --c-surface: #111a2c;
+  --c-surface-2: #17213a;
+  --c-line: #22304a;
+  --c-line-strong: #33425f;
+  --c-ink: #e8edf7;
+  --c-ink-2: #c3cde0;
+  --c-muted: #93a0b8;
+  --c-primary: #6b8dff;
+  --c-primary-hover: #8aa4ff;
+  --c-primary-soft: #1a2750;
+  --c-danger-soft: #3a1820;
+  --c-success-soft: #14322a;
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    @apply bg-canvas text-ink font-sans antialiased;
+    min-height: 100dvh;
+    overflow-x: hidden;
+  }
+  h1, h2, h3, h4 {
+    @apply font-display text-ink;
+    letter-spacing: -0.02em;
+  }
+  :focus-visible {
+    outline: 2px solid var(--c-primary);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+  ::selection {
+    background: var(--c-primary-soft);
+  }
+}
+
+@layer components {
+  .btn-primary, .btn-secondary, .btn-ghost, .btn-danger {
+    @apply inline-flex items-center justify-center gap-2 rounded-md px-4 h-10 text-sm font-semibold whitespace-nowrap
+      transition-colors duration-150 disabled:opacity-50 disabled:cursor-not-allowed select-none;
+  }
+  .btn-primary {
+    @apply bg-primary text-white hover:bg-primary-hover shadow-sm;
+  }
+  .btn-secondary {
+    @apply bg-surface text-ink border border-line hover:bg-surface-2 hover:border-line-strong;
+  }
+  .btn-ghost {
+    @apply text-ink-2 hover:bg-surface-2;
+  }
+  .btn-danger {
+    @apply bg-danger text-white hover:brightness-110;
+  }
+  .btn-lg {
+    @apply h-12 px-6 text-base rounded-lg;
+  }
+  .btn-sm {
+    @apply h-8 px-3 text-xs;
+  }
+  .input {
+    @apply w-full h-11 rounded-md border border-line bg-surface px-3.5 text-sm text-ink placeholder:text-muted
+      transition-colors focus:border-primary focus:outline-none focus:ring-3 focus:ring-primary/20
+      aria-[invalid=true]:border-danger;
+  }
+  .textarea {
+    @apply w-full min-h-24 rounded-md border border-line bg-surface px-3.5 py-2.5 text-sm text-ink placeholder:text-muted
+      focus:border-primary focus:outline-none focus:ring-3 focus:ring-primary/20 aria-[invalid=true]:border-danger;
+  }
+  .card-surface {
+    @apply bg-surface border border-line rounded-lg shadow-card;
+  }
+  .eyebrow {
+    @apply text-xs font-semibold uppercase tracking-[0.14em] text-primary;
+  }
+  .skeleton {
+    @apply rounded-md bg-surface-2 animate-pulse;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    transition-duration: 0.001ms !important;
+  }
+}

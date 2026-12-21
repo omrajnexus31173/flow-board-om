@@ -21,6 +21,9 @@ export async function register(req: Request, res: Response) {
   const email = v.string("email", { max: 254, pattern: EMAIL_PATTERN, patternMessage: "email must be valid" });
   const password = v.password("password", 8, 128);
   v.check();
+  if (!(/[A-Za-z]/.test(password) && /\d/.test(password))) {
+    throw errors.badRequest("Password must include at least one letter and one number", "validation_failed");
+  }
   const result = await authService.register({ username, email, password }, meta(req));
   sendAuth(res, 201, result);
 }

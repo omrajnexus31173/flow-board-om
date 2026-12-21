@@ -1,1 +1,104 @@
-# flow-board-om
+# Flow Board
+
+Flow Board is a team workspace for planning work. Create organizations, invite teammates by
+username, run several Kanban boards per organization, and move task cards through
+**Up Next → In Progress → Done**. Everything persists to a real database.
+
+This repository is an independent reconstruction of the Flow Board product. It does not
+modify or reuse the original project, its deployment, or its database.
+
+## Repository layout
+
+```
+FE/                  React + Vite + TypeScript + Tailwind + dnd-kit frontend
+  src/pages/public   Landing, About, Pricing, FAQ, Contact, Privacy, Login, Signup
+  src/pages/app      Dashboard, Organizations, Organization detail, Board (Kanban), Account
+  src/lib            Typed API client, auth/session context, theme, workspace context
+  e2e/               Playwright end-to-end specs (run with a browser)
+BE/                  Express + TypeScript API
+  src/routes         Route table (/api/...)
+  src/controllers    HTTP handlers and DTO mapping
+  src/services       Business rules and permission checks
+  src/repositories   SQL access (better-sqlite3)
+  src/middleware     Authentication, origin protection, JSON errors
+  src/db             Migrations and connection
+  db/postgres        PostgreSQL / Supabase schema for production
+  tests/             Vitest + Supertest API tests (auth, sessions, orgs, boards, cards)
+ARCHITECTURE.md      Architecture report, data model, API contract, security model
+DEPLOY.md            Environment variables, build, deploy, troubleshooting
+```
+
+## Quick start (development)
+
+Requirements: Node.js 22 LTS.
+
+```bash
+npm run install:all      # installs FE and BE dependencies
+npm run dev:api          # API on http://localhost:5001 (SQLite in ./BE/data)
+npm run dev:web          # Vite on http://localhost:5173 (proxies /api to the API)
+```
+
+Open http://localhost:5173. Sign up, create an organization, add a board, and start adding cards.
+
+## Build and run (production-like)
+
+```bash
+npm run build            # builds FE/dist and BE/dist
+NODE_ENV=production ACCESS_TOKEN_SECRET=... REFRESH_TOKEN_SECRET=... DB_PATH=/path/flow.db PORT=8080 npm start
+```
+
+The API serves the frontend from the same origin. See [DEPLOY.md](DEPLOY.md).
+
+## Tests
+
+```bash
+npm run test             # API tests (37) + frontend component tests (9)
+npm run lint             # frontend ESLint + backend typecheck
+npm run test:e2e         # Playwright (needs Chromium; see FE/e2e/README.md)
+```
+
+What is covered:
+
+- **API (Vitest + Supertest, in-memory SQLite):** registration and login, invalid credentials,
+  refresh-token rotation, refresh-token reuse detection (revokes all sessions), logout and
+  revocation, expired access tokens, expired sessions, origin rejection, organizations
+  (create, list, invite, remove, update, delete with cascade), last-admin protection,
+  boards (create, list, delete, cross-organization rejection), cards (create, edit,
+  status change, delete, permissions, cascade on board delete), contact form, and
+  persistence across database reopen.
+- **Frontend (Vitest + Testing Library):** landing page rendering, navigation and the Features
+  menu, contact form validation and submission, login validation and server errors,
+  password visibility toggle, signup password rules and confirmation, protected-route
+  redirect, session restore from the refresh cookie, and theme switching.
+- **End-to-end (Playwright, not run in this environment):** public pages, direct protected
+  routes, signup to card lifecycle with keyboard drag and reload persistence, theme, logout,
+  and mobile overflow.
+
+## Security summary
+
+- Passwords hashed with bcrypt. Passwords need at least 8 characters, one letter, and one number.
+- Access tokens (JWT, 15 min) sent as `Authorization: Bearer`; kept in memory on the client.
+- Refresh tokens (JWT, 7 days) in an `httpOnly` cookie scoped to `/api/auth`, stored as hashes,
+  rotated on every use. Reuse of a rotated token revokes all sessions for that user.
+- Every access token is checked against its session on each request, so logout takes effect
+  immediately.
+- Authorization is enforced in the service layer for every organization, board, and card
+  operation. Non-members get `404` (the resource is not revealed).
+- Helmet headers, a CORS allowlist, an origin check on state-changing requests, rate limiting
+  on auth and contact endpoints, and structured JSON errors.
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the full model and the known limitations.
+
+## Known limitations
+
+- Storage is SQLite. Production Postgres schema is provided but the repositories have not been
+  ported to it yet.
+- Invitations add an existing user directly (no accept or decline step), matching the original
+  product's behavior.
+- No email verification or password reset yet.
+- The account page covers profile details and sign-out. Password change and account deletion are
+  not implemented.
+- Rate limiting is per process (in memory).
+- Browser-level end-to-end tests were written but could not be executed in the build sandbox
+  (no Chromium available). Run them before release.
+- No public deployment has been made or verified from this repository.

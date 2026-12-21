@@ -93,7 +93,15 @@ CREATE TABLE IF NOT EXISTS contact_messages (
 );
 `;
 
+// Organization names are unique per creator (as documented in ARCHITECTURE.md), not globally.
+// A global index let one user's name block everyone else and revealed other users' org names.
+const ORG_NAME_PER_OWNER_SCHEMA = `
+DROP INDEX IF EXISTS idx_orgs_name;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_orgs_owner_name ON organizations(created_by, lower(name));
+`;
+
 export const migrations: Migration[] = [
   { version: 1, name: "initial_schema", sql: INITIAL_SCHEMA },
   { version: 2, name: "contact_messages", sql: CONTACT_SCHEMA },
+  { version: 3, name: "org_name_per_owner", sql: ORG_NAME_PER_OWNER_SCHEMA },
 ];

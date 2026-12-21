@@ -54,6 +54,8 @@ export const config = {
   accessTokenTtl: env("ACCESS_TOKEN_TTL", "15m"),
   refreshTokenTtlSeconds: Number(env("REFRESH_TOKEN_TTL_DAYS", "7")) * 24 * 60 * 60,
   clientOrigins,
+  // Public base URL of the site. Used to decide whether HTTPS-only browser directives apply.
+  publicUrl: env("PUBLIC_URL", ""),
   // Cross-origin means the frontend and API are on different domains (e.g. two
   // Vercel projects). Same-origin deployments can use the safer "lax" cookie.
   crossOrigin: env("CROSS_ORIGIN", isProduction ? "false" : "false").toLowerCase() === "true",

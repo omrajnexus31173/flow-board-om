@@ -9,17 +9,25 @@ interface AuthContextValue {
   login: (input: { email: string; password: string }) => Promise<void>;
   register: (input: { username: string; email: string; password: string }) => Promise<void>;
   logout: () => Promise<void>;
+  /** True after an explicit sign-out; cleared by the next login. Suppresses return-to paths. */
+  signedOut: boolean;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+function hasSessionHint(): boolean {
+  return document.cookie.split(";").some((c) => c.trim() === "fb_session=1");
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<Status>("loading");
   const [user, setUser] = useState<PublicUser | null>(null);
+  const [signedOut, setSignedOut] = useState(false);
 
   const applySession = useCallback((payload: { user: PublicUser; accessToken: string }) => {
     setAccessToken(payload.accessToken);
     setUser(payload.user);
+    setSignedOut(false);
     setStatus("authenticated");
   }, []);
 
@@ -45,9 +53,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setRefreshHandler(refresh);
     setSessionExpiredHandler(clearSession);
     let cancelled = false;
-    refresh().then((ok) => {
-      if (!cancelled && !ok) setStatus("anonymous");
-    });
+    // Only ask the server to refresh when the session hint cookie exists. Anonymous visitors
+    // (including the public site) then make no 401 request at all.
+    if (!hasSessionHint()) {
+      setStatus("anonymous");
+    } else {
+      refresh().then((ok) => {
+        if (!cancelled && !ok) setStatus("anonymous");
+      });
+    }
     return () => {
       cancelled = true;
       setRefreshHandler(null);
@@ -68,12 +82,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await api.logout();
     } finally {
       clearSession();
+      setSignedOut(true);
     }
   }, [clearSession]);
 
   const value = useMemo(
-    () => ({ status, user, login, register, logout }),
-    [status, user, login, register, logout],
+    () => ({ status, user, login, register, logout, signedOut }),
+    [status, user, login, register, logout, signedOut],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

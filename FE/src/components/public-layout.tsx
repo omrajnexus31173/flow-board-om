@@ -36,8 +36,9 @@ export function PublicLayout() {
           <nav aria-label="Primary" className="hidden items-center gap-1 lg:flex">
             <div
               className="relative"
-              onMouseEnter={() => setFeaturesOpen(true)}
-              onMouseLeave={() => setFeaturesOpen(false)}
+              onBlur={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFeaturesOpen(false);
+              }}
             >
               <button
                 type="button"

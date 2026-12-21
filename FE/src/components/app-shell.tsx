@@ -23,6 +23,13 @@ function ShellFrame() {
   const location = useLocation();
 
   useEffect(() => {
+    if (!drawerOpen) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setDrawerOpen(false);
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [drawerOpen]);
+
+  useEffect(() => {
     setDrawerOpen(false);
   }, [location.pathname]);
 
@@ -38,7 +45,7 @@ function ShellFrame() {
         <div className="fixed inset-0 z-50 lg:hidden">
           <div className="absolute inset-0 bg-navy/60" onClick={() => setDrawerOpen(false)} aria-hidden="true" />
           <aside role="dialog" aria-modal="true" aria-label="Navigation" className="relative flex h-full w-72 max-w-[85vw] flex-col bg-surface shadow-pop">
-            <button type="button" onClick={() => setDrawerOpen(false)} className="btn-ghost btn-sm absolute right-3 top-3 h-9 w-9 p-0" aria-label="Close navigation">
+            <button type="button" autoFocus onClick={() => setDrawerOpen(false)} className="btn-ghost btn-sm absolute right-3 top-3 h-9 w-9 p-0" aria-label="Close navigation">
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
             <SidebarContent />
@@ -108,7 +115,7 @@ function SideLink({ to, icon: Icon, label, end }: { to: string; icon: LucideIcon
 }
 
 function BoardNav() {
-  const { activeOrg, loading } = useWorkspace();
+  const { activeOrg, loading, boardsRevision } = useWorkspace();
   const [boards, setBoards] = useState<Board[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const location = useLocation();
@@ -129,7 +136,7 @@ function BoardNav() {
     return () => {
       cancelled = true;
     };
-  }, [orgId, location.pathname]);
+  }, [orgId, location.pathname, boardsRevision]);
 
   if (loading) return null;
   if (!activeOrg) return null;

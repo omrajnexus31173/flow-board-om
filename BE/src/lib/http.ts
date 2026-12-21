@@ -23,23 +23,33 @@ export function toPublicUser(user: User): PublicUser {
 
 export const REFRESH_COOKIE_PATH = "/api/auth";
 
+/** Non-sensitive companion cookie: tells the SPA a session may exist so it can skip a pointless refresh call. */
+export const SESSION_HINT_COOKIE = "fb_session";
+
 export function setRefreshCookie(res: Response, token: string): void {
+  const secure = config.isProduction || config.crossOrigin;
+  const sameSite = config.crossOrigin ? "none" : "lax";
   res.cookie(config.cookieName, token, {
     httpOnly: true,
-    secure: config.isProduction || config.crossOrigin,
-    sameSite: config.crossOrigin ? "none" : "lax",
+    secure,
+    sameSite,
     path: REFRESH_COOKIE_PATH,
+    maxAge: config.refreshTokenTtlSeconds * 1000,
+  });
+  res.cookie(SESSION_HINT_COOKIE, "1", {
+    httpOnly: false,
+    secure,
+    sameSite,
+    path: "/",
     maxAge: config.refreshTokenTtlSeconds * 1000,
   });
 }
 
 export function clearRefreshCookie(res: Response): void {
-  res.clearCookie(config.cookieName, {
-    httpOnly: true,
-    secure: config.isProduction || config.crossOrigin,
-    sameSite: config.crossOrigin ? "none" : "lax",
-    path: REFRESH_COOKIE_PATH,
-  });
+  const secure = config.isProduction || config.crossOrigin;
+  const sameSite = config.crossOrigin ? "none" : "lax";
+  res.clearCookie(config.cookieName, { httpOnly: true, secure, sameSite, path: REFRESH_COOKIE_PATH });
+  res.clearCookie(SESSION_HINT_COOKIE, { httpOnly: false, secure, sameSite, path: "/" });
 }
 
 /** Coerces a route parameter to a string (Express types it as string | string[]). */

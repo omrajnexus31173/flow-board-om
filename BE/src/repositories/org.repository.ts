@@ -65,10 +65,11 @@ export const orgRepo = {
     return this.findById(input.id)!;
   },
 
-  findByName(name: string): Organization | null {
+  /** Case-insensitive name lookup among organizations created by one user. */
+  findByNameForOwner(name: string, ownerId: string): Organization | null {
     const row = getDb()
-      .prepare("SELECT * FROM organizations WHERE lower(name) = lower(?)")
-      .get(name) as OrgRow | undefined;
+      .prepare("SELECT * FROM organizations WHERE created_by = ? AND lower(name) = lower(?)")
+      .get(ownerId, name) as OrgRow | undefined;
     return row ? mapOrg(row) : null;
   },
 

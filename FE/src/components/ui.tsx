@@ -114,21 +114,38 @@ export function Modal({
   const panelRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  // Last element focused outside the dialog (the trigger). Tracked continuously because by the
+  // time the dialog's effect runs, autofocus has already moved focus into the dialog.
+  const returnFocusRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    const onFocusIn = (e: FocusEvent) => {
+      // Dialog focus is detected by its role rather than the panel ref: autofocus can fire before refs attach.
+      const target = e.target as HTMLElement;
+      if (!target.closest?.('[role="dialog"]')) returnFocusRef.current = target;
+    };
+    document.addEventListener("focusin", onFocusIn);
+    return () => document.removeEventListener("focusin", onFocusIn);
+  }, []);
 
   useEffect(() => {
     if (!open) return;
-    const previous = document.activeElement as HTMLElement | null;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onCloseRef.current();
     };
     document.addEventListener("keydown", onKey);
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    panelRef.current?.querySelector<HTMLElement>("input, textarea, select, button")?.focus();
+    // Prefer the first form field; fall back to the first button (the close control).
+    const first =
+      panelRef.current?.querySelector<HTMLElement>("input:not([type=hidden]), textarea, select") ??
+      panelRef.current?.querySelector<HTMLElement>("button");
+    if (first && !panelRef.current?.contains(document.activeElement)) first.focus();
     return () => {
       document.removeEventListener("keydown", onKey);
       document.body.style.overflow = prevOverflow;
-      previous?.focus?.();
+      const target = returnFocusRef.current;
+      if (target?.isConnected) target.focus();
     };
   }, [open]);
 
@@ -161,6 +178,46 @@ export function Modal({
         {footer && <div className="flex flex-wrap justify-end gap-2 border-t border-line px-5 py-4 sm:px-6">{footer}</div>}
       </div>
     </div>
+  );
+}
+
+/** In-app confirmation used instead of window.confirm (accessible, styled, testable). */
+export function ConfirmDialog({
+  open,
+  title,
+  description,
+  confirmLabel,
+  busy = false,
+  onConfirm,
+  onClose,
+}: {
+  open: boolean;
+  title: string;
+  description: string;
+  confirmLabel: string;
+  busy?: boolean;
+  onConfirm: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={title}
+      description={description}
+      footer={
+        <>
+          <button type="button" className="btn-secondary" onClick={onClose} disabled={busy}>
+            Cancel
+          </button>
+          <button type="button" className="btn-danger" onClick={onConfirm} disabled={busy}>
+            {busy && <Spinner />} {confirmLabel}
+          </button>
+        </>
+      }
+    >
+      <span className="sr-only">This action cannot be undone.</span>
+    </Modal>
   );
 }
 

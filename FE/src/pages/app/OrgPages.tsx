@@ -5,7 +5,7 @@ import { api, errorMessage, type Board, type DashboardSummary, type Member, type
 import { useAuth } from "../../lib/auth";
 import { useWorkspace } from "../../lib/workspace";
 import { useDocumentTitle } from "../../lib/use-document-title";
-import { Alert, Avatar, EmptyState, Field, Modal, Skeleton, Spinner } from "../../components/ui";
+import { Alert, Avatar, ConfirmDialog, EmptyState, Field, Modal, Skeleton, Spinner } from "../../components/ui";
 
 const ORG_NAME_MAX = 80;
 const DESC_MAX = 500;
@@ -285,7 +285,7 @@ export function OrganizationDetail() {
   const { orgId = "" } = useParams();
   const { user } = useAuth();
   const navigate = useNavigate();
-  const { reloadOrgs, setActiveOrgId } = useWorkspace();
+  const { reloadOrgs, setActiveOrgId, bumpBoards } = useWorkspace();
   const [org, setOrg] = useState<Organization | null>(null);
   const [boards, setBoards] = useState<Board[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
@@ -398,7 +398,7 @@ export function OrganizationDetail() {
                     <span className="mt-2 line-clamp-2 block min-h-10 text-sm text-muted">{b.description || "Three columns: Up Next, In Progress, Done."}</span>
                   </Link>
                   {isAdmin && (
-                    <DeleteBoardButton boardId={b.id} boardName={b.name} onDone={() => { setBoards((list) => list.filter((x) => x.id !== b.id)); setNotice({ tone: "success", text: `Board “${b.name}” was deleted.` }); }} onError={(t) => setNotice({ tone: "error", text: t })} />
+                    <DeleteBoardButton boardId={b.id} boardName={b.name} onDone={() => { bumpBoards(); setBoards((list) => list.filter((x) => x.id !== b.id)); setNotice({ tone: "success", text: `Board “${b.name}” was deleted.` }); }} onError={(t) => setNotice({ tone: "error", text: t })} />
                   )}
                 </li>
               ))}
@@ -429,7 +429,7 @@ export function OrganizationDetail() {
         </section>
       </div>
 
-      <CreateBoardModal open={boardOpen} orgId={orgId} onClose={() => setBoardOpen(false)} onCreated={(b) => { setBoards((list) => [...list, b]); setBoardOpen(false); setNotice({ tone: "success", text: `Board “${b.name}” created.` }); }} />
+      <CreateBoardModal open={boardOpen} orgId={orgId} onClose={() => setBoardOpen(false)} onCreated={(b) => { bumpBoards(); setBoards((list) => [...list, b]); setBoardOpen(false); setNotice({ tone: "success", text: `Board “${b.name}” created.` }); }} />
       <EditOrgModal open={editOpen} org={org} onClose={() => setEditOpen(false)} onSaved={(o) => { setOrg(o); setEditOpen(false); setNotice({ tone: "success", text: "Organization updated." }); reloadOrgs(); }} />
       <DeleteOrgModal open={deleteOpen} org={org} onClose={() => setDeleteOpen(false)} onDeleted={async () => { await reloadOrgs(); navigate("/app/organizations"); }} />
     </PageContainer>
@@ -644,78 +644,108 @@ function InviteForm({ orgId, onInvited, onError }: { orgId: string; onInvited: (
 }
 
 function RemoveMemberButton({ orgId, member, onDone, onError }: { orgId: string; member: Member; onDone: () => void; onError: (t: string) => void }) {
+  const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
+  async function confirm() {
+    setBusy(true);
+    try {
+      await api.removeMember(orgId, member.userId.id);
+      setConfirming(false);
+      onDone();
+    } catch (err) {
+      setConfirming(false);
+      onError(errorMessage(err, "The member could not be removed."));
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
-    <button
-      type="button"
-      className="btn-ghost btn-sm text-danger"
-      disabled={busy}
-      aria-label={`Remove ${member.username}`}
-      onClick={async () => {
-        if (!window.confirm(`Remove ${member.username} from this organization?`)) return;
-        setBusy(true);
-        try {
-          await api.removeMember(orgId, member.userId.id);
-          onDone();
-        } catch (err) {
-          onError(errorMessage(err, "The member could not be removed."));
-        } finally {
-          setBusy(false);
-        }
-      }}
-    >
-      {busy ? <Spinner /> : "Remove"}
-    </button>
+    <>
+      <button type="button" className="btn-ghost btn-sm text-danger" aria-label={`Remove ${member.username}`} onClick={() => setConfirming(true)}>
+        Remove
+      </button>
+      <ConfirmDialog
+        open={confirming}
+        title={`Remove ${member.username}?`}
+        description="They will lose access to this organization and its boards and cards."
+        confirmLabel="Remove member"
+        busy={busy}
+        onConfirm={confirm}
+        onClose={() => setConfirming(false)}
+      />
+    </>
   );
 }
 
 function LeaveButton({ orgId, userId, onLeft, onError }: { orgId: string; userId: string; onLeft: () => void; onError: (t: string) => void }) {
+  const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
+  async function confirm() {
+    setBusy(true);
+    try {
+      await api.removeMember(orgId, userId);
+      onLeft();
+    } catch (err) {
+      setConfirming(false);
+      onError(errorMessage(err, "You could not leave the organization."));
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
-    <button
-      type="button"
-      className="btn-secondary"
-      disabled={busy}
-      onClick={async () => {
-        if (!window.confirm("Leave this organization?")) return;
-        setBusy(true);
-        try {
-          await api.removeMember(orgId, userId);
-          onLeft();
-        } catch (err) {
-          onError(errorMessage(err, "You could not leave the organization."));
-          setBusy(false);
-        }
-      }}
-    >
-      <LogOut className="h-4 w-4" aria-hidden="true" /> Leave
-    </button>
+    <>
+      <button type="button" className="btn-secondary" onClick={() => setConfirming(true)}>
+        <LogOut className="h-4 w-4" aria-hidden="true" /> Leave
+      </button>
+      <ConfirmDialog
+        open={confirming}
+        title="Leave this organization?"
+        description="You will need an invitation from an admin to rejoin."
+        confirmLabel="Leave organization"
+        busy={busy}
+        onConfirm={confirm}
+        onClose={() => setConfirming(false)}
+      />
+    </>
   );
 }
 
 function DeleteBoardButton({ boardId, boardName, onDone, onError }: { boardId: string; boardName: string; onDone: () => void; onError: (t: string) => void }) {
+  const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
+  async function confirm() {
+    setBusy(true);
+    try {
+      await api.deleteBoard(boardId);
+      setConfirming(false);
+      onDone();
+    } catch (err) {
+      setConfirming(false);
+      onError(errorMessage(err, "The board could not be deleted."));
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
-    <button
-      type="button"
-      aria-label={`Delete board ${boardName}`}
-      disabled={busy}
-      className="absolute right-3 top-3 z-10 rounded-md p-1.5 text-muted hover:bg-danger-soft hover:text-danger"
-      onClick={async () => {
-        if (!window.confirm(`Delete “${boardName}” and all of its cards?`)) return;
-        setBusy(true);
-        try {
-          await api.deleteBoard(boardId);
-          onDone();
-        } catch (err) {
-          onError(errorMessage(err, "The board could not be deleted."));
-        } finally {
-          setBusy(false);
-        }
-      }}
-    >
-      {busy ? <Spinner /> : <Trash2 className="h-4 w-4" aria-hidden="true" />}
-    </button>
+    <>
+      <button
+        type="button"
+        aria-label={`Delete board ${boardName}`}
+        className="absolute right-3 top-3 z-10 rounded-md p-1.5 text-muted hover:bg-danger-soft hover:text-danger"
+        onClick={() => setConfirming(true)}
+      >
+        <Trash2 className="h-4 w-4" aria-hidden="true" />
+      </button>
+      <ConfirmDialog
+        open={confirming}
+        title={`Delete “${boardName}”?`}
+        description="The board and all of its cards will be permanently deleted."
+        confirmLabel="Delete board"
+        busy={busy}
+        onConfirm={confirm}
+        onClose={() => setConfirming(false)}
+      />
+    </>
   );
 }
 

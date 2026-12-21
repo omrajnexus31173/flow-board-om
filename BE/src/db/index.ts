@@ -41,6 +41,8 @@ export function openDb(filePath: string): DB {
 
 /** Remove all rows from every table (used by tests that share a database). */
 export function resetDb(db: DB): void {
+  // Wipes every table. Never allowed in production, even if something calls it by mistake.
+  if (process.env.NODE_ENV === "production") throw new Error("resetDb is not available in production");
   const tables = db
     .prepare(
       "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name <> 'schema_migrations'",

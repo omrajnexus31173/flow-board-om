@@ -36,7 +36,7 @@ members + invite-by-username), boards (CRUD), cards (CRUD + status moves across
 
 ## 2. Technology stack
 
-- **Frontend**: Vite 7, React 19, TypeScript, React Router 7 (data router + lazy routes),
+- **Frontend**: Vite 6, React 18, TypeScript, React Router 7 (declarative `BrowserRouter` with lazy-loaded routes),
   Tailwind CSS v4 (CSS-variable design tokens), Lucide icons, `@dnd-kit` (accessible,
   touch-friendly drag & drop).
 - **Backend**: Node + Express + TypeScript (tsx in dev, compiled for prod), better-sqlite3,

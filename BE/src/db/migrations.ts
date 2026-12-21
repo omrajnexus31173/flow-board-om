@@ -1,7 +1,7 @@
 // Initial schema migration for Flow Board (SQLite).
 // The runtime migration runner applies these in order and tracks them in a
 // `schema_migrations` table. A PostgreSQL equivalent is provided in
-// `db/postgres-schema.sql` for Supabase/production use.
+// `db/postgres/001_init.sql` for Supabase/production use.
 
 export interface Migration {
   version: number;

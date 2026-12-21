@@ -28,6 +28,11 @@ function secret(name: string): string {
 
 const cwd = process.cwd();
 
+// Access and refresh tokens must never share a key: a leaked access secret must not mint refresh tokens.
+if (isProduction && process.env.ACCESS_TOKEN_SECRET === process.env.REFRESH_TOKEN_SECRET) {
+  throw new Error("ACCESS_TOKEN_SECRET and REFRESH_TOKEN_SECRET must be different in production");
+}
+
 // Database location. In-memory (":memory:") is used by tests.
 const dbPath =
   env("DB_PATH") ||
@@ -58,7 +63,7 @@ export const config = {
   publicUrl: env("PUBLIC_URL", ""),
   // Cross-origin means the frontend and API are on different domains (e.g. two
   // Vercel projects). Same-origin deployments can use the safer "lax" cookie.
-  crossOrigin: env("CROSS_ORIGIN", isProduction ? "false" : "false").toLowerCase() === "true",
+  crossOrigin: env("CROSS_ORIGIN", "false").toLowerCase() === "true",
   cookieName: env("REFRESH_COOKIE_NAME", "fb_refresh"),
   // Where the built SPA lives so the API server can also serve it in production.
   feDist: env("FE_DIST", path.resolve(cwd, "..", "FE", "dist")),

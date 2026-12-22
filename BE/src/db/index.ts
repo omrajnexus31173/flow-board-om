@@ -1,6 +1,6 @@
 import pg from "pg";
 import { migrations } from "./migrations.js";
-import { buildRemoteConnection } from "./tls.js";
+import { buildRemoteConnection, explainDatabaseError } from "./tls.js";
 
 /**
  * Database access layer. Production uses PostgreSQL (Supabase) through `pg`.
@@ -153,7 +153,12 @@ let singleton: Database | null = null;
 export async function initDatabase(url: string, options: OpenOptions = {}): Promise<Database> {
   if (singleton) return singleton;
   const db = await openDatabase(url, options);
-  await migrate(db);
+  try {
+    await migrate(db);
+  } catch (err) {
+    await db.close().catch(() => undefined);
+    throw explainDatabaseError(err, options.sslCa);
+  }
   singleton = db;
   return db;
 }

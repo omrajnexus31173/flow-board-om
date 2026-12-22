@@ -119,3 +119,33 @@ export function buildRemoteConnection(url: string, caPem: string | undefined): P
     },
   };
 }
+
+/** Error codes Node/OpenSSL use when a server certificate chain cannot be verified. */
+const TLS_VERIFY_CODES = new Set([
+  "SELF_SIGNED_CERT_IN_CHAIN",
+  "DEPTH_ZERO_SELF_SIGNED_CERT",
+  "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+  "UNABLE_TO_GET_ISSUER_CERT_LOCALLY",
+  "UNABLE_TO_GET_ISSUER_CERT",
+  "CERT_HAS_EXPIRED",
+  "ERR_TLS_CERT_ALTNAME_INVALID",
+]);
+
+/**
+ * Wraps a database startup error with an actionable hint when it is a TLS verification failure.
+ * The message contains the error code and the CA status only: never the certificate, the URL or the password.
+ */
+export function explainDatabaseError(err: unknown, caRaw: string | undefined): Error {
+  const code = (err as { code?: unknown } | null)?.code;
+  if (typeof code !== "string" || !TLS_VERIFY_CODES.has(code)) {
+    return err instanceof Error ? err : new Error(String(err));
+  }
+  const ca = diagnoseCaCert(caRaw);
+  const hint =
+    ca.status === "missing"
+      ? "DATABASE_CA_CERT is not set. Add the Supabase CA certificate (Database settings, SSL Configuration) as a Production variable."
+      : ca.status === "invalid"
+        ? "DATABASE_CA_CERT is set but is not a valid PEM certificate. Paste the full certificate, including the BEGIN and END lines."
+        : "DATABASE_CA_CERT is set but does not verify this server. Download the CA again for the project in DATABASE_URL and update the variable.";
+  return new Error(`Database TLS verification failed (${code}). ${hint}`);
+}

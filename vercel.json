@@ -6,7 +6,6 @@
   "outputDirectory": "FE/dist",
   "functions": {
     "api/index.mjs": {
-      "runtime": "nodejs22.x",
       "maxDuration": 30
     }
   },

@@ -50,7 +50,8 @@ export const config = {
   port: Number(env("PORT", "5001")) || 5001,
   databaseUrl,
   // Optional PEM CA certificate for verifying the database TLS certificate.
-  databaseCaCert: env("DATABASE_CA_CERT", ""),
+  // Accept the PEM with real line breaks, or with "\n" escapes when it was pasted as one line.
+  databaseCaCert: env("DATABASE_CA_CERT", "").replace(/\\n/g, "\n"),
   accessTokenSecret: secret("ACCESS_TOKEN_SECRET"),
   refreshTokenSecret: secret("REFRESH_TOKEN_SECRET"),
   accessTokenTtl: env("ACCESS_TOKEN_TTL", "15m"),

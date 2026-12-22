@@ -132,6 +132,7 @@ export async function migrate(db: Database): Promise<void> {
         name TEXT NOT NULL,
         applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
       )`);
+    await tx.query("ALTER TABLE schema_migrations ENABLE ROW LEVEL SECURITY");
     const applied = (await tx.query<{ version: number }>("SELECT version FROM schema_migrations")).map((r) => r.version);
     for (const migration of migrations) {
       if (applied.includes(migration.version)) continue;

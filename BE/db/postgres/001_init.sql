@@ -1,14 +1,17 @@
--- Flow Board — PostgreSQL / Supabase schema (production target).
--- Mirrors the SQLite migrations in BE/src/db/migrations.ts.
--- Apply to a NEW, dedicated Supabase project or database. Do not run against an
--- existing project's database unless you have verified its ownership and approved it.
+-- Flow Board: PostgreSQL schema (version 1).
+-- The API applies this same DDL on startup through BE/src/db/migrations.ts (tracked in
+-- schema_migrations). Keep the two in sync. This file is for review and manual setup only.
+--
+-- Target: a DEDICATED database. The app uses CREATE TABLE IF NOT EXISTS, so it will not
+-- alter a table that already exists with a different shape. Do not point DATABASE_URL at a
+-- database that holds another schema (for example, a table named "users" with a "password"
+-- column) until that schema has been reconciled or replaced.
 --
 -- Access model: the API connects with a server-side role (never shipped to the browser).
 -- Row Level Security is enabled on every table with NO policies, so the public anon key
 -- cannot read or write data directly; all authorization happens in the API layer.
 
-create extension if not exists pgcrypto;
-
+-- gen_random_uuid() is built into PostgreSQL 13+, so no extension is required.
 create table if not exists users (
   id            uuid primary key default gen_random_uuid(),
   username      text not null,

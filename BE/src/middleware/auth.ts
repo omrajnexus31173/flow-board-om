@@ -14,7 +14,7 @@ declare global {
 }
 
 /** Verifies the Bearer access token and confirms its session is still active. */
-export function authenticate(req: Request, res: Response, next: NextFunction): void {
+export async function authenticate(req: Request, res: Response, next: NextFunction): Promise<void> {
   const header = req.headers.authorization ?? "";
   if (!header.startsWith("Bearer ")) {
     return sendError(res, errors.unauthorized("Missing bearer token"));
@@ -30,9 +30,13 @@ export function authenticate(req: Request, res: Response, next: NextFunction): v
       ),
     );
   }
-  const session = sessionRepo.findById(result.payload.sid);
-  const now = new Date().toISOString().slice(0, 19).replace("T", " ");
-  if (!session || session.revoked || session.user_id !== result.payload.sub || session.expires_at <= now) {
+  let session;
+  try {
+    session = await sessionRepo.findById(result.payload.sid);
+  } catch (err) {
+    return next(err);
+  }
+  if (!session || session.revoked || session.userId !== result.payload.sub || new Date(session.expiresAt) <= new Date()) {
     return sendError(res, new AppError("Session is no longer active", 401, "session_revoked"));
   }
   req.auth = {

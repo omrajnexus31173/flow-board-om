@@ -3,8 +3,8 @@ import request from "supertest";
 import { app, freshDb, registerUser, auth, type TestUser } from "./helpers.js";
 import { getDb } from "../src/db/index.js";
 
-beforeEach(() => {
-  freshDb();
+beforeEach(async () => {
+  await freshDb();
 });
 
 async function createOrg(user: TestUser, name = `Org ${Math.random().toString(36).slice(2, 8)}`) {
@@ -162,11 +162,11 @@ describe("organizations", () => {
     expect((await request(app).delete(`/api/org/${org.id}`).set(auth(owner))).status).toBe(204);
 
     const db = getDb();
-    const count = (sql: string, id: string) => (db.prepare(sql).get(id) as { c: number }).c;
-    expect(count("SELECT COUNT(*) AS c FROM organizations WHERE id = ?", org.id)).toBe(0);
-    expect(count("SELECT COUNT(*) AS c FROM organization_members WHERE organization_id = ?", org.id)).toBe(0);
-    expect(count("SELECT COUNT(*) AS c FROM boards WHERE organization_id = ?", org.id)).toBe(0);
-    expect(count("SELECT COUNT(*) AS c FROM cards WHERE board_id = ?", board.id)).toBe(0);
+    const count = async (sql: string, id: string) => (await db.query<{ c: number }>(sql, [id]))[0].c;
+    expect(await count("SELECT COUNT(*)::int AS c FROM organizations WHERE id = $1", org.id)).toBe(0);
+    expect(await count("SELECT COUNT(*)::int AS c FROM organization_members WHERE organization_id = $1", org.id)).toBe(0);
+    expect(await count("SELECT COUNT(*)::int AS c FROM boards WHERE organization_id = $1", org.id)).toBe(0);
+    expect(await count("SELECT COUNT(*)::int AS c FROM cards WHERE board_id = $1", board.id)).toBe(0);
   });
 });
 
@@ -272,7 +272,7 @@ describe("cards", () => {
     const board = await createBoard(owner, org.id);
     const card = await createCard(owner, board.id);
     expect((await request(app).delete(`/api/board/${board.id}`).set(auth(owner))).status).toBe(204);
-    const row = getDb().prepare("SELECT id FROM cards WHERE id = ?").get(card.id);
+    const [row] = await getDb().query("SELECT id FROM cards WHERE id = $1", [card.id]);
     expect(row).toBeUndefined();
   });
 

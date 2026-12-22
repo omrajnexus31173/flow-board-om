@@ -12,31 +12,34 @@ import type { Board, Card, Member, Organization } from "../types.js";
  * does not reveal whether an organization/board/card id exists.
  */
 
-export function loadOrgForMember(orgId: string, userId: string): { org: Organization; membership: Member } {
-  const org = orgRepo.findById(orgId);
-  const membership = org ? orgRepo.findMembership(orgId, userId) : null;
+export async function loadOrgForMember(orgId: string, userId: string): Promise<{ org: Organization; membership: Member }> {
+  const org = await orgRepo.findById(orgId);
+  const membership = org ? await orgRepo.findMembership(orgId, userId) : null;
   if (!org || !membership) throw errors.notFound("Organization not found");
   return { org, membership };
 }
 
-export function loadOrgForAdmin(orgId: string, userId: string): { org: Organization; membership: Member } {
-  const found = loadOrgForMember(orgId, userId);
+export async function loadOrgForAdmin(orgId: string, userId: string): Promise<{ org: Organization; membership: Member }> {
+  const found = await loadOrgForMember(orgId, userId);
   if (found.membership.role !== "admin") {
     throw errors.forbidden("Only organization admins can perform this action");
   }
   return found;
 }
 
-export function loadBoardForMember(boardId: string, userId: string): { board: Board; membership: Member } {
-  const board = boardRepo.findById(boardId);
+export async function loadBoardForMember(boardId: string, userId: string): Promise<{ board: Board; membership: Member }> {
+  const board = await boardRepo.findById(boardId);
   if (!board) throw errors.notFound("Board not found");
-  const { membership } = loadOrgForMember(board.organizationId, userId);
+  const { membership } = await loadOrgForMember(board.organizationId, userId);
   return { board, membership };
 }
 
-export function loadCardForMember(cardId: string, userId: string): { card: Card; board: Board; membership: Member } {
-  const card = cardRepo.findById(cardId);
+export async function loadCardForMember(
+  cardId: string,
+  userId: string,
+): Promise<{ card: Card; board: Board; membership: Member }> {
+  const card = await cardRepo.findById(cardId);
   if (!card) throw errors.notFound("Card not found");
-  const { board, membership } = loadBoardForMember(card.boardId, userId);
+  const { board, membership } = await loadBoardForMember(card.boardId, userId);
   return { card, board, membership };
 }

@@ -1,76 +1,176 @@
-import Database from "better-sqlite3";
+import pg from "pg";
 import { migrations } from "./migrations.js";
 
-export type DB = Database.Database;
+/**
+ * Database access layer. Production uses PostgreSQL (Supabase) through `pg`.
+ * Tests and local development can use PGlite, which is PostgreSQL itself compiled
+ * to WebAssembly, so the same SQL runs in both places.
+ */
+
+export interface Queryable {
+  query<R extends object = Record<string, any>>(text: string, params?: unknown[]): Promise<R[]>;
+  /** Runs one or more parameterless statements (migrations). */
+  exec(sql: string): Promise<void>;
+}
+
+export interface Database extends Queryable {
+  readonly kind: "postgres" | "pglite";
+  /** Runs one or more SQL statements with no parameters (used for migrations). */
+  exec(sql: string): Promise<void>;
+  transaction<T>(fn: (tx: Queryable) => Promise<T>): Promise<T>;
+  close(): Promise<void>;
+}
+
+export interface OpenOptions {
+  /** TLS CA certificate (PEM) used to verify the database server. Optional. */
+  sslCa?: string;
+}
+
+/** Wraps a `pg` pool. */
+function fromPgPool(pool: pg.Pool): Database {
+  const query = async <R extends object>(text: string, params?: unknown[]): Promise<R[]> => {
+    const result = await pool.query(text, params as unknown[]);
+    return result.rows as R[];
+  };
+  return {
+    kind: "postgres",
+    query,
+    async exec(sql: string) {
+      await pool.query(sql);
+    },
+    async transaction<T>(fn: (tx: Queryable) => Promise<T>): Promise<T> {
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        const tx: Queryable = {
+          query: async <R extends object>(text: string, params?: unknown[]) =>
+            (await client.query(text, params as unknown[])).rows as R[],
+          exec: async (sql: string) => {
+            await client.query(sql);
+          },
+        };
+        const result = await fn(tx);
+        await client.query("COMMIT");
+        return result;
+      } catch (err) {
+        await client.query("ROLLBACK").catch(() => undefined);
+        throw err;
+      } finally {
+        client.release();
+      }
+    },
+    async close() {
+      await pool.end();
+    },
+  };
+}
+
+/** Wraps an in-process PGlite instance (tests and local development only). */
+async function fromPglite(dataDir?: string): Promise<Database> {
+  const { PGlite } = await import("@electric-sql/pglite");
+  const pgl = new PGlite(dataDir);
+  await pgl.waitReady;
+  const query = async <R extends object>(text: string, params?: unknown[]): Promise<R[]> => {
+    const result = await pgl.query<R>(text, params as unknown[]);
+    return result.rows;
+  };
+  return {
+    kind: "pglite",
+    query,
+    async exec(sql: string) {
+      await pgl.exec(sql);
+    },
+    async transaction<T>(fn: (tx: Queryable) => Promise<T>): Promise<T> {
+      return pgl.transaction(async (tx) => {
+        const queryable: Queryable = {
+          query: async <R extends object>(text: string, params?: unknown[]) =>
+            (await tx.query<R>(text, params as unknown[])).rows,
+          exec: async (sql: string) => {
+            await tx.exec(sql);
+          },
+        };
+        return fn(queryable);
+      });
+    },
+    async close() {
+      await pgl.close();
+    },
+  };
+}
 
 /**
- * Open (or create) a SQLite database, enable foreign keys, and apply any
- * pending migrations. An in-memory database (":memory:") is used by tests.
+ * Opens a database from a URL:
+ *  - `postgres://` or `postgresql://` → PostgreSQL via pg (TLS is required unless the host is local).
+ *  - `pglite:memory` → fresh in-memory PostgreSQL (tests).
+ *  - `pglite:<dir>` → PostgreSQL data directory on disk (local development only).
  */
-export function openDb(filePath: string): DB {
-  const db = new Database(filePath);
-  db.pragma("journal_mode = WAL");
-  db.pragma("foreign_keys = ON");
-
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS schema_migrations (
-      version INTEGER PRIMARY KEY,
-      name TEXT NOT NULL,
-      applied_at TEXT NOT NULL DEFAULT (datetime('now'))
-    );
-  `);
-
-  const applied = db
-    .prepare("SELECT version FROM schema_migrations")
-    .all()
-    .map((row: any) => row.version as number);
-
-  for (const migration of migrations) {
-    if (applied.includes(migration.version)) continue;
-    const tx = db.transaction(() => {
-      db.exec(migration.sql);
-      db.prepare(
-        "INSERT INTO schema_migrations (version, name) VALUES (?, ?)",
-      ).run(migration.version, migration.name);
-    });
-    tx();
+export async function openDatabase(url: string, options: OpenOptions = {}): Promise<Database> {
+  if (url.startsWith("postgres://") || url.startsWith("postgresql://")) {
+    const host = new URL(url).hostname;
+    const local = host === "localhost" || host === "127.0.0.1" || host === "::1";
+    const ssl = local ? undefined : { rejectUnauthorized: true, ...(options.sslCa ? { ca: options.sslCa } : {}) };
+    const max = Number(process.env.DB_POOL_MAX) || 5;
+    const pool = new pg.Pool({ connectionString: url, ssl, max, idleTimeoutMillis: 10_000 });
+    pool.on("error", (err) => console.error("[db] idle client error", err.message));
+    return fromPgPool(pool);
   }
+  if (url === "pglite:memory") return fromPglite(undefined);
+  if (url.startsWith("pglite:")) return fromPglite(url.slice("pglite:".length));
+  throw new Error("Unsupported DATABASE_URL: expected postgres:// or pglite:");
+}
 
+/**
+ * Applies pending migrations. A transaction-scoped advisory lock stops two
+ * cold-started serverless instances from migrating at the same time.
+ */
+export async function migrate(db: Database): Promise<void> {
+  await db.transaction(async (tx) => {
+    await tx.query("SELECT pg_advisory_xact_lock(727274)");
+    await tx.query(`
+      CREATE TABLE IF NOT EXISTS schema_migrations (
+        version INTEGER PRIMARY KEY,
+        name TEXT NOT NULL,
+        applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      )`);
+    const applied = (await tx.query<{ version: number }>("SELECT version FROM schema_migrations")).map((r) => r.version);
+    for (const migration of migrations) {
+      if (applied.includes(migration.version)) continue;
+      await tx.exec(migration.sql);
+      await tx.query("INSERT INTO schema_migrations (version, name) VALUES ($1, $2)", [migration.version, migration.name]);
+    }
+  });
+}
+
+let singleton: Database | null = null;
+
+/** Opens and migrates the application database, once per process. */
+export async function initDatabase(url: string, options: OpenOptions = {}): Promise<Database> {
+  if (singleton) return singleton;
+  const db = await openDatabase(url, options);
+  await migrate(db);
+  singleton = db;
   return db;
 }
 
-/** Remove all rows from every table (used by tests that share a database). */
-export function resetDb(db: DB): void {
-  // Wipes every table. Never allowed in production, even if something calls it by mistake.
-  if (process.env.NODE_ENV === "production") throw new Error("resetDb is not available in production");
-  const tables = db
-    .prepare(
-      "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name <> 'schema_migrations'",
-    )
-    .all() as { name: string }[];
-  db.pragma("foreign_keys = OFF");
-  for (const { name } of tables) db.exec(`DELETE FROM "${name}"`);
-  db.pragma("foreign_keys = ON");
-}
-
-let singleton: DB | null = null;
-
-/**
- * Lazily initialize the application database. Pass a path to override (tests
- * pass ":memory:" to get a fresh in-process database).
- */
-export function getDb(filePath?: string): DB {
-  if (singleton) return singleton;
-  const path = filePath ?? process.env.DB_PATH ?? ":memory:";
-  singleton = openDb(path);
+export function getDb(): Database {
+  if (!singleton) throw new Error("Database is not initialized. Call initDatabase() first.");
   return singleton;
 }
 
-export function closeDb(): void {
-  if (singleton) {
-    singleton.close();
-    singleton = null;
-  }
+export async function closeDb(): Promise<void> {
+  if (!singleton) return;
+  const db = singleton;
+  singleton = null;
+  await db.close();
 }
 
-
+/**
+ * Removes all application rows. Used only by tests. Refuses to run in production.
+ */
+export async function resetDb(): Promise<void> {
+  if (process.env.NODE_ENV === "production") throw new Error("resetDb is not available in production");
+  const db = getDb();
+  await db.query(
+    "TRUNCATE contact_messages, sessions, organization_members, cards, boards, organizations, users RESTART IDENTITY CASCADE",
+  );
+}

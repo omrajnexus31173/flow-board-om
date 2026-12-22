@@ -1,149 +1,120 @@
 # Deploying Flow Board
 
-Flow Board is one Node.js service plus a static single-page app. In production the API
-serves the built frontend from the same origin, so cookies, CORS and CSP stay simple.
+Flow Board runs as a static React app plus an Express API. The API talks to **PostgreSQL**
+(Supabase in production). Production has no SQLite and no local file storage.
 
-> **Status:** this document describes how to deploy. No public deployment has been performed
-> or verified from this repository. Verify each step on your own host before relying on it.
-
-## 1. Architecture at a glance
-
-| Piece | Location | Notes |
+| Piece | Location | Where it runs |
 | --- | --- | --- |
-| Frontend (React, Vite, Tailwind) | `FE/` → `FE/dist` | Static build, served by the API |
-| API (Express, TypeScript) | `BE/` → `BE/dist` | Routes at `/api/*`, health at `/api/health` |
-| Database (dev/self-contained) | SQLite file (`DB_PATH`) | Needs a **persistent disk** |
-| Database (production option) | `BE/db/postgres/001_init.sql` | Schema for a **new** Supabase/PostgreSQL project |
+| Frontend (React, Vite, Tailwind) | `FE/` → `FE/dist` | Static files (Vercel CDN) |
+| API (Express, TypeScript) | `BE/` → `BE/dist` | Vercel Function at `/api/*` (`api/index.mjs`) |
+| Database | PostgreSQL (Supabase) via `DATABASE_URL` | Supabase, connected through the pooler |
 
-The repository layer currently uses SQLite (`better-sqlite3`). The PostgreSQL schema is
-provided so you can review it and move the repositories to Postgres when you decide to.
-Running the app against Postgres is **not** implemented yet.
+The browser always calls relative `/api` URLs, so the frontend and API share one origin.
+Cookies, CORS and CSP stay simple.
 
-## 2. Requirements
+## 1. Environment variables
 
-- Node.js 22 LTS (tested with v22.22.3, npm 10).
-- A C/C++ toolchain for `better-sqlite3` if prebuilt binaries are unavailable. If the build
-  fails with a missing Node headers error, set `npm_config_nodedir` to your Node install.
-- A host with a persistent filesystem for SQLite (for example a VM, Render/Railway/Fly
-  disk, or a Docker volume). Serverless platforms without a persistent disk will lose data.
+Set these in the Vercel project (Settings → Environment Variables, scope **Production**).
+Never commit real values. See `BE/.env.example` for the full list.
 
-## 3. Environment variables
-
-Set these on the host. Never commit real values; see `BE/.env.example`.
-
-| Variable | Required | Default | Purpose |
+| Variable | Required | Value | Purpose |
 | --- | --- | --- | --- |
-| `NODE_ENV` | yes | `development` | Set to `production` for deployments (enables secure cookies, secret checks). |
-| `PORT` | no | `5001` | Port the API listens on (bound to `0.0.0.0`). |
-| `ACCESS_TOKEN_SECRET` | **yes in production** | auto (dev only) | Signs 15-minute access tokens. ≥16 chars, random. |
-| `REFRESH_TOKEN_SECRET` | **yes in production** | auto (dev only) | Signs refresh tokens. Use a different value from the access secret. |
-| `DB_PATH` | yes in production | `data/flow-board.db` | Absolute path to the SQLite file on a persistent disk. |
-| `CLIENT_ORIGIN` | only for cross-origin frontends | empty | Comma-separated allowed browser origins for CORS. Leave empty for same-origin. |
-| `CROSS_ORIGIN` | no | `false` | `true` makes the refresh cookie `SameSite=None; Secure` (only if the SPA is on another domain). |
+| `NODE_ENV` | set by Vercel | `production` | Enables secure cookies and production checks. |
+| `ACCESS_TOKEN_SECRET` | **yes** | random, ≥ 16 chars | Signs 15-minute access tokens. Mark as *sensitive*. |
+| `REFRESH_TOKEN_SECRET` | **yes** | random, ≥ 16 chars, different from the access secret | Signs refresh tokens. Mark as *sensitive*. |
+| `DATABASE_URL` | **yes** | `postgresql://…` from Supabase | Database connection. Must be a Postgres URL in production. Mark as *sensitive*. |
+| `PUBLIC_URL` | recommended | `https://<your-domain>` | Enables the HTTPS-only CSP directive. |
+| `DATABASE_CA_CERT` | no | PEM text | Only if the database requires a custom CA. |
+| `DB_POOL_MAX` | no | `5` | Connections per warm function instance. Keep small. |
 | `ACCESS_TOKEN_TTL` | no | `15m` | Access token lifetime. |
 | `REFRESH_TOKEN_TTL_DAYS` | no | `7` | Refresh token and session lifetime. |
-| `RATE_LIMIT_MAX` | no | `30` | Auth attempts per IP per 15 minutes (register and login). |
+| `RATE_LIMIT_MAX` | no | `30` | Auth attempts per IP per 15 minutes. |
 | `BCRYPT_ROUNDS` | no | `11` | Password hashing cost. |
-| `FE_DIST` | no | `../FE/dist` | Built frontend directory served by the API. |
-| `REFRESH_COOKIE_NAME` | no | `fb_refresh` | Name of the httpOnly refresh cookie. |
 
-Generate secrets:
+Generate secrets locally (do not paste them into chat or logs):
 
 ```bash
 node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
 ```
 
-Frontend build variables: none. The frontend always calls relative `/api` URLs.
+The API refuses to start in production when a secret is missing or too short, when the two
+secrets are equal, or when `DATABASE_URL` is not a PostgreSQL URL.
 
-## 4. Build and run (single host)
+## 2. Database (Supabase)
+
+1. Use the project's **connection pooler** URI (Project → Connect → Connection string). The
+   transaction pooler (port 6543) is suitable for serverless. Use the database password from
+   the same panel. Do not paste it into the repository.
+2. The API applies migrations on the first request of each cold start. Migrations are tracked
+   in `schema_migrations` and are protected by a PostgreSQL advisory lock, so concurrent cold
+   starts cannot apply them twice.
+3. Row Level Security is enabled on every table with no policies. Browsers never reach the
+   tables directly. The API connects as the table owner, which bypasses RLS. Do not expose the
+   tables through the Supabase Data API unless you add policies first.
+4. Backups: rely on Supabase's managed backups and point-in-time recovery for the project. The
+   previous SQLite backup script no longer applies.
+
+## 3. Vercel
+
+The repository includes `vercel.json`:
+
+- **Install:** `npm ci --prefix BE && npm ci --prefix FE`
+- **Build:** `npm run build` (builds `FE/dist` and `BE/dist`)
+- **Output:** `FE/dist`
+- **Function:** `api/index.mjs` (Node 22), which wraps `BE/dist/vercel.js`
+- **Rewrites:** `/api/*` → the function. Every other path that is not a file → `index.html`.
+
+Steps:
+
+1. Import the GitHub repository as a **new** Vercel project. Keep the root directory at `/`.
+2. Add the environment variables from section 1 (Production scope).
+3. Deploy. Check the build log for `vite build` and `tsc` output.
+4. Verify: `GET https://<domain>/api/health` must return `{"message":"Flow Board API is running","status":"ok"}`.
+   A 503 with `service_unavailable` means the function could not connect to the database.
+   Check the function logs for the boot error (it never prints secrets).
+
+## 4. Self-hosted (optional)
+
+The API can also run as one Node process that serves the built frontend:
 
 ```bash
-npm run install:all          # installs BE and FE dependencies (npm ci)
-npm run build                # builds FE/dist and BE/dist
-export NODE_ENV=production
-export PORT=8080
-export DB_PATH=/var/lib/flow-board/flow-board.db
-export ACCESS_TOKEN_SECRET=...   # from your secret manager
-export REFRESH_TOKEN_SECRET=...
+npm run install:all
+npm run build
+export NODE_ENV=production PORT=8080
+export DATABASE_URL=postgresql://...
+export ACCESS_TOKEN_SECRET=... REFRESH_TOKEN_SECRET=...
 npm start                    # node BE/dist/server.js
 ```
 
-The API creates the database file and applies migrations on start (tracked in
-`schema_migrations`). Create the parent directory first and make sure the process user
-can write to it.
+## 5. Local development
 
-Health check: `GET /api/health` returns `{"message":"Flow Board API is running","status":"ok"}`.
+```bash
+npm run install:all
+npm run dev:api              # API on http://localhost:5001 with PGlite data in BE/data/flow-board-dev
+npm run dev:web              # Vite on http://localhost:5173, proxies /api
+```
 
-## 5. Same-origin deployment (recommended)
+To test against a real PostgreSQL wire protocol locally (what the browser tests use):
 
-Serve the API and the frontend from one origin, for example `https://flow.example.com`,
-with a reverse proxy or the platform's routing. The API already serves `FE/dist` and falls
-back to `index.html` for client routes, so one process is enough.
+```bash
+node BE/scripts/local-postgres.mjs 55432 BE/data/pg    # PGlite behind a TCP socket
+DATABASE_URL=postgres://postgres@127.0.0.1:55432/postgres DB_POOL_MAX=1 npm start --prefix BE
+```
 
-- Keep `CLIENT_ORIGIN` empty and `CROSS_ORIGIN=false`.
-- Terminate TLS at the proxy. In production the app sets `trust proxy` to `1` (one proxy
-  hop), so the client IP for rate limiting comes from the `X-Forwarded-For` entry that your
-  proxy adds. With more than one proxy hop, change this setting before go-live.
-- The refresh cookie is `HttpOnly; Secure; SameSite=Lax; Path=/api/auth`.
+## 6. Verification checklist
 
-## 6. Cross-origin deployment (optional)
+- `GET /api/health` returns 200 with the JSON above.
+- Register, log in, and create an organization, board and card. Refresh the page: data persists.
+- `GET /api/does-not-exist` returns a JSON 404, not HTML.
+- Refresh-token cookie is `HttpOnly; Secure; SameSite=Lax; Path=/api/auth`.
+- A second user cannot read the first user's organization (404).
 
-If the SPA is hosted separately (for example a Vercel project for `FE` and another host
-for `BE`):
+## 7. Troubleshooting
 
-1. Set `CLIENT_ORIGIN=https://your-frontend.example` on the API.
-2. Set `CROSS_ORIGIN=true` so the cookie is `SameSite=None; Secure`.
-3. Point the frontend's `/api` requests at the API (rewrite or proxy). The client code
-   uses relative URLs, so a rewrite on the frontend host is the simplest approach.
-
-Cross-site cookies are fragile in some browsers. Prefer the same-origin setup.
-
-## 7. Database
-
-- **SQLite (current):** the database runs in WAL mode. Do not copy the `.db` file alone while
-  the service is running. Take a consistent snapshot instead. The script uses SQLite's online
-  backup API and verifies the copy with `PRAGMA integrity_check`:
-
-  ```bash
-  cd BE && npm run db:backup -- /var/lib/flow-board/flow-board.db /var/backups/flow-board-$(date +%F-%H%M).db
-  ```
-
-  The script refuses to overwrite an existing file and deletes the copy if the check fails.
-  To restore: stop the service, move the current `.db`, `-wal` and `-shm` files aside, copy
-  the backup into `DB_PATH`, start the service, and check `/api/health`.
-- **PostgreSQL / Supabase (prepared, not applied, not executed):** `BE/db/postgres/001_init.sql`
-  mirrors the SQLite schema, including per-creator org-name uniqueness. RLS is enabled with no
-  policies, so the public anon key cannot read data. The API must connect with a role that
-  bypasses RLS. The SQL has not been run against a live PostgreSQL server in this repository.
-  Apply it only to a **new, dedicated** project. Do not apply it to an existing database
-  without verifying ownership and getting explicit approval. The API repositories still use
-  SQLite, so running the API on PostgreSQL is not implemented.
-
-## 8. Verification checklist before going live
-
-Run these on the target host with production settings:
-
-1. `npm run test` passes (API tests on an in-memory database; frontend component tests).
-2. `npm run lint` and `npm run build` pass.
-3. `curl -s https://<host>/api/health` returns `status: ok`.
-4. Register, log in, log out, and refresh work in a browser.
-5. Opening `https://<host>/app/organizations` directly after login works (SPA fallback).
-6. The `Set-Cookie` for `fb_refresh` shows `HttpOnly; Secure; SameSite=Lax; Path=/api/auth`.
-7. A cross-origin POST from another site returns `403`.
-8. Two separate accounts cannot see each other's organizations, boards, or cards.
-9. Restarting the service keeps the data (persistent disk works).
-10. Run the Playwright suite against the deployed URL: `E2E_BASE_URL=https://<host> npm run test:e2e --prefix FE`.
-
-## 9. Troubleshooting
-
-| Symptom | Likely cause | Fix |
+| Symptom | Cause | Fix |
 | --- | --- | --- |
-| Service exits: "Missing or too short required environment variable" | Secrets not set in production | Set `ACCESS_TOKEN_SECRET` and `REFRESH_TOKEN_SECRET` (≥16 chars). |
-| Logged out after every restart | Secrets regenerated (dev mode) or secret changed | Set fixed secrets in production; changing them invalidates sessions. |
-| Login works, page refresh logs you out | Refresh cookie not sent | Check the cookie `Path=/api/auth`, `Secure` over HTTPS, and same-origin serving. |
-| `403 Request origin is not allowed` | Browser sends an `Origin` the API does not know | Add the origin to `CLIENT_ORIGIN`, or serve the SPA from the API origin. |
-| `429 rate_limited` on login | Too many attempts from one IP | Wait 15 minutes or raise `RATE_LIMIT_MAX`. Behind a proxy, confirm `trust proxy` sees the real client IP. |
-| `better-sqlite3` fails to install | No prebuilt binary and no toolchain / Node headers | Install build tools, or set `npm_config_nodedir` to the Node install directory. |
-| Data disappears after redeploy | SQLite file on an ephemeral disk | Mount a persistent volume and point `DB_PATH` at it. |
-| Blank page on deep link | Frontend not built or `FE_DIST` wrong | Run `npm run build` and check `FE_DIST` points to `FE/dist`. |
-| `Route not found` JSON on `/api/...` | Typo in endpoint path | Compare with the route table in `BE/src/routes/index.ts`. |
+| Build fails at `npm ci` | Lockfile out of date | Run `npm install --prefix BE` and `--prefix FE` locally, commit the lockfiles. |
+| Function returns 503 | `DATABASE_URL` wrong, unreachable, or missing | Check the variable and Supabase network settings. |
+| "Missing or too short required environment variable" in logs | A secret is missing or under 16 characters | Set the secret in Production scope and redeploy. |
+| Login works, then 401 `session_revoked` on every call | Clock skew or session expired | Log in again. Check `REFRESH_TOKEN_TTL_DAYS`. |
+| Migrations fail on first request | Existing tables from a different schema in the same database | See `BE/db/postgres/001_init.sql` and reconcile before pointing the app at that database. |

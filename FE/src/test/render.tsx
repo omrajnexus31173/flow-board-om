@@ -5,13 +5,11 @@ import { MemoryRouter } from "react-router-dom";
 import { AuthProvider } from "../lib/auth";
 import { ThemeProvider } from "../lib/theme";
 
-export const routerFuture = { v7_startTransition: true, v7_relativeSplatPath: true };
-
 /** Renders UI inside the same providers the app uses, at a given URL. */
 export function renderWithProviders(ui: ReactElement, { route = "/" }: { route?: string } = {}) {
   return render(
     <ThemeProvider>
-      <MemoryRouter initialEntries={[route]} future={routerFuture}>
+      <MemoryRouter initialEntries={[route]}>
         <AuthProvider>{ui}</AuthProvider>
       </MemoryRouter>
     </ThemeProvider>,

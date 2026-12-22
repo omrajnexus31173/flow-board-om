@@ -1,6 +1,4 @@
 import { defineConfig, devices } from "@playwright/test";
-import os from "node:os";
-import path from "node:path";
 
 /*
  * Browser tests run against the PRODUCTION build: the API serves the built SPA on one
@@ -21,8 +19,8 @@ const baseURL = externalServer ?? `http://localhost:${PORT}`;
 const chromiumPath = process.env.PW_CHROMIUM_PATH || undefined;
 const launchOptions = chromiumPath ? { launchOptions: { executablePath: chromiumPath } } : {};
 
-// Fresh database per run so tests never see stale data.
-const dbFile = path.join(os.tmpdir(), `flowboard-e2e-${process.pid}-${Date.now()}.db`);
+// A fresh in-memory PostgreSQL (PGlite behind the wire protocol) starts for every run, so tests never see stale data.
+const DB_PORT = Number(process.env.E2E_DB_PORT ?? 55432);
 
 export default defineConfig({
   testDir: "e2e",
@@ -42,27 +40,40 @@ export default defineConfig({
   },
   webServer: externalServer
     ? undefined
-    : {
-        command: "node dist/server.js",
-        cwd: "../BE",
-        url: `${baseURL}/api/health`,
-        reuseExistingServer: false,
-        timeout: 60_000,
-        stdout: "ignore",
-        stderr: "pipe",
-        env: {
-          NODE_ENV: "production",
-          PORT: String(PORT),
-          DB_PATH: dbFile,
-          PUBLIC_URL: baseURL,
-          // Test-only secrets. Production must use real secrets from the host.
-          ACCESS_TOKEN_SECRET: "e2e-access-secret-0123456789abcdef",
-          REFRESH_TOKEN_SECRET: "e2e-refresh-secret-0123456789abcdef",
-          // Keep auth rate limiting out of the way for many sign-ups; it is tested in the API suite.
-          RATE_LIMIT_MAX: "1000",
-          BCRYPT_ROUNDS: "4",
+    : [
+        {
+          command: "node scripts/local-postgres.mjs " + DB_PORT,
+          cwd: "../BE",
+          port: DB_PORT,
+          reuseExistingServer: false,
+          timeout: 60_000,
+          stdout: "ignore",
+          stderr: "pipe",
         },
-      },
+        {
+          command: "node dist/server.js",
+          cwd: "../BE",
+          url: `${baseURL}/api/health`,
+          reuseExistingServer: false,
+          timeout: 60_000,
+          stdout: "ignore",
+          stderr: "pipe",
+          env: {
+            NODE_ENV: "production",
+            PORT: String(PORT),
+            DATABASE_URL: `postgres://postgres@127.0.0.1:${DB_PORT}/postgres`,
+            // One connection: the local wire-protocol server serves one client at a time.
+            DB_POOL_MAX: "1",
+            PUBLIC_URL: baseURL,
+            // Test-only secrets. Production must use real secrets from the host.
+            ACCESS_TOKEN_SECRET: "e2e-access-secret-0123456789abcdef",
+            REFRESH_TOKEN_SECRET: "e2e-refresh-secret-0123456789abcdef",
+            // Keep auth rate limiting out of the way for many sign-ups; it is tested in the API suite.
+            RATE_LIMIT_MAX: "1000",
+            BCRYPT_ROUNDS: "4",
+          },
+        },
+      ],
   projects: [
     {
       name: "desktop",

@@ -23,10 +23,10 @@ export interface RefreshResult {
   refreshToken: string;
 }
 
-function startSession(user: User, meta: RequestMeta): AuthResult {
+async function startSession(user: User, meta: RequestMeta): Promise<AuthResult> {
   const sessionId = newId();
   const refreshToken = signRefreshToken(user.id, sessionId);
-  sessionRepo.create({
+  await sessionRepo.create({
     id: sessionId,
     userId: user.id,
     refreshToken,
@@ -40,30 +40,30 @@ function startSession(user: User, meta: RequestMeta): AuthResult {
 
 export const authService = {
   async register(input: { username: string; email: string; password: string }, meta: RequestMeta): Promise<AuthResult> {
-    if (userRepo.findByUsername(input.username)) {
+    if (await userRepo.findByUsername(input.username)) {
       throw errors.conflict("Username is already taken");
     }
-    if (userRepo.findByEmail(input.email)) {
+    if (await userRepo.findByEmail(input.email)) {
       throw errors.conflict("Email is already registered");
     }
     const passwordHash = await bcrypt.hash(input.password, config.bcryptRounds);
-    const user = userRepo.create({
+    const user = await userRepo.create({
       id: newId(),
       username: input.username,
       email: input.email.toLowerCase(),
       passwordHash,
     });
-    return startSession(user, meta);
+    return await startSession(user, meta);
   },
 
   async login(input: { identifier: string; password: string }, meta: RequestMeta): Promise<AuthResult> {
-    const record = userRepo.findByLogin(input.identifier);
+    const record = await userRepo.findByLogin(input.identifier);
     // Always run a bcrypt comparison to keep timing consistent for unknown users.
     const hash = record?.passwordHash ?? "$2a$11$invalidinvalidinvalidinvalidinvalidinvalidinvalidinv";
     const ok = await bcrypt.compare(input.password, hash);
     if (!record || !ok) throw errors.invalidCredentials();
     const { passwordHash: _ignored, ...user } = record;
-    return startSession(user, meta);
+    return await startSession(user, meta);
   },
 
   /**
@@ -71,7 +71,7 @@ export const authService = {
    * the session (i.e. an already-rotated token) is treated as theft: every
    * session for that user is revoked.
    */
-  refresh(refreshToken: string | undefined, meta: RequestMeta): RefreshResult & { user: User } {
+  async refresh(refreshToken: string | undefined, meta: RequestMeta): Promise<RefreshResult & { user: User }> {
     if (!refreshToken) throw errors.unauthorized("Refresh token missing");
     const verified = verifyRefreshToken(refreshToken);
     if (!verified.ok) {
@@ -81,36 +81,36 @@ export const authService = {
         verified.reason === "expired" ? "refresh_expired" : "invalid_refresh_token",
       );
     }
-    const session = sessionRepo.findById(verified.payload.sid);
-    if (!session || session.user_id !== verified.payload.sub) {
+    const session = await sessionRepo.findById(verified.payload.sid);
+    if (!session || session.userId !== verified.payload.sub) {
       throw errors.unauthorized("Session not found");
     }
     if (session.revoked) {
       throw errors.unauthorized("Session has been revoked");
     }
-    if (session.refresh_token_hash !== hashToken(refreshToken)) {
+    if (session.refreshTokenHash !== hashToken(refreshToken)) {
       // Reuse detected: a previously rotated token was presented again.
-      sessionRepo.revokeAllForUser(session.user_id);
+      await sessionRepo.revokeAllForUser(session.userId);
       throw new AppError(
         "Refresh token reuse detected. All sessions were revoked.",
         401,
         "refresh_reuse_detected",
       );
     }
-    const user = userRepo.findById(session.user_id);
+    const user = await userRepo.findById(session.userId);
     if (!user) throw errors.unauthorized("User not found");
 
     const nextRefresh = signRefreshToken(user.id, session.id);
-    sessionRepo.rotate(session.id, nextRefresh, config.refreshTokenTtlSeconds);
+    await sessionRepo.rotate(session.id, nextRefresh, config.refreshTokenTtlSeconds);
     const accessToken = signAccessToken(user.id, user.role, session.id);
     return { user, accessToken, refreshToken: nextRefresh };
   },
 
-  logout(refreshToken: string | undefined): void {
+  async logout(refreshToken: string | undefined): Promise<void> {
     if (!refreshToken) return;
     const verified = verifyRefreshToken(refreshToken);
     if (!verified.ok) return;
-    sessionRepo.revoke(verified.payload.sid);
+    await sessionRepo.revoke(verified.payload.sid);
   },
 };
 

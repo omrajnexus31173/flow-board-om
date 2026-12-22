@@ -1,5 +1,11 @@
 # Security audit: Flow Board (Phase 11)
 
+> **Superseded (PostgreSQL migration).** This report describes the SQLite-era build. The API now
+> runs on PostgreSQL (Supabase in production, PGlite in tests). The SQLite backup script and its tests
+> were removed. Read the sections on SQLite storage and backup as historical. Current deployment
+> steps are in [DEPLOY.md](../DEPLOY.md).
+
+
 Scope: the Express API (`BE/`), the React client (`FE/`), the SQLite schema and migrations,
 and the prepared PostgreSQL schema (`BE/db/postgres/001_init.sql`). Method: code review of each
 area, targeted automated tests (`BE/tests/security.test.ts`, `BE/tests/backup.test.ts`), and the

@@ -42,7 +42,7 @@ Set these on the host. Never commit real values; see `BE/.env.example`.
 | `CROSS_ORIGIN` | no | `false` | `true` makes the refresh cookie `SameSite=None; Secure` (only if the SPA is on another domain). |
 | `ACCESS_TOKEN_TTL` | no | `15m` | Access token lifetime. |
 | `REFRESH_TOKEN_TTL_DAYS` | no | `7` | Refresh token and session lifetime. |
-| `RATE_LIMIT_MAX` | no | `20` | Auth attempts per IP per 15 minutes (register and login). |
+| `RATE_LIMIT_MAX` | no | `30` | Auth attempts per IP per 15 minutes (register and login). |
 | `BCRYPT_ROUNDS` | no | `11` | Password hashing cost. |
 | `FE_DIST` | no | `../FE/dist` | Built frontend directory served by the API. |
 | `REFRESH_COOKIE_NAME` | no | `fb_refresh` | Name of the httpOnly refresh cookie. |
@@ -81,8 +81,9 @@ with a reverse proxy or the platform's routing. The API already serves `FE/dist`
 back to `index.html` for client routes, so one process is enough.
 
 - Keep `CLIENT_ORIGIN` empty and `CROSS_ORIGIN=false`.
-- Terminate TLS at the proxy. The app sets `trust proxy` when `NODE_ENV=production`, so
-  client IPs for rate limiting come from `X-Forwarded-For` only through the proxy.
+- Terminate TLS at the proxy. In production the app sets `trust proxy` to `1` (one proxy
+  hop), so the client IP for rate limiting comes from the `X-Forwarded-For` entry that your
+  proxy adds. With more than one proxy hop, change this setting before go-live.
 - The refresh cookie is `HttpOnly; Secure; SameSite=Lax; Path=/api/auth`.
 
 ## 6. Cross-origin deployment (optional)
@@ -99,12 +100,24 @@ Cross-site cookies are fragile in some browsers. Prefer the same-origin setup.
 
 ## 7. Database
 
-- **SQLite (current):** back up the file with `sqlite3 flow-board.db ".backup backup.db"`
-  while the service runs, or stop the service and copy the file.
-- **PostgreSQL / Supabase (prepared):** `BE/db/postgres/001_init.sql` creates the same
-  relational model with RLS enabled and no public policies. Apply it only to a **new,
-  dedicated** project. Do not apply it to an existing project's database without
-  verifying ownership and getting explicit approval.
+- **SQLite (current):** the database runs in WAL mode. Do not copy the `.db` file alone while
+  the service is running. Take a consistent snapshot instead. The script uses SQLite's online
+  backup API and verifies the copy with `PRAGMA integrity_check`:
+
+  ```bash
+  cd BE && npm run db:backup -- /var/lib/flow-board/flow-board.db /var/backups/flow-board-$(date +%F-%H%M).db
+  ```
+
+  The script refuses to overwrite an existing file and deletes the copy if the check fails.
+  To restore: stop the service, move the current `.db`, `-wal` and `-shm` files aside, copy
+  the backup into `DB_PATH`, start the service, and check `/api/health`.
+- **PostgreSQL / Supabase (prepared, not applied, not executed):** `BE/db/postgres/001_init.sql`
+  mirrors the SQLite schema, including per-creator org-name uniqueness. RLS is enabled with no
+  policies, so the public anon key cannot read data. The API must connect with a role that
+  bypasses RLS. The SQL has not been run against a live PostgreSQL server in this repository.
+  Apply it only to a **new, dedicated** project. Do not apply it to an existing database
+  without verifying ownership and getting explicit approval. The API repositories still use
+  SQLite, so running the API on PostgreSQL is not implemented.
 
 ## 8. Verification checklist before going live
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
-import { DndContext, type DragEndEvent, KeyboardSensor, MouseSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, DragOverlay } from "@dnd-kit/core";
+import { DndContext, type DragEndEvent, KeyboardSensor, MouseSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, DragOverlay, defaultKeyboardCoordinateGetter, type KeyboardCoordinateGetter } from "@dnd-kit/core";
 import { ArrowLeft, GripVertical, Kanban, Plus, Trash2 } from "lucide-react";
 import { api, errorMessage, type Board, type Card, type CardStatus, type Member } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
@@ -16,6 +16,26 @@ const COLUMNS: { status: CardStatus; title: string; dot: string; hint: string }[
 
 const TITLE_MAX = 120;
 const DESC_MAX = 2000;
+
+/**
+ * Keyboard drag between columns. Left/right step to the neighbouring column in board order, starting
+ * from the column the card is currently over. (dnd-kit's default moves 25px per press, which can never
+ * reach another column in a couple of presses; geometry-based jumps are unreliable inside the
+ * horizontally scrolling mobile board.) Up/down keep the default behaviour.
+ */
+const COLUMN_ORDER: CardStatus[] = ["up_next", "in_progress", "done"];
+const columnKeyboardCoordinates: KeyboardCoordinateGetter = (event, args) => {
+  if (event.code !== "ArrowLeft" && event.code !== "ArrowRight") {
+    return defaultKeyboardCoordinateGetter(event, args);
+  }
+  const from = COLUMN_ORDER.indexOf(args.context.over?.id as CardStatus);
+  if (from === -1) return undefined;
+  const target = COLUMN_ORDER[from + (event.code === "ArrowRight" ? 1 : -1)];
+  if (!target) return undefined;
+  const rect = args.context.droppableRects.get(target);
+  if (!rect) return undefined;
+  return { x: rect.left + 12, y: args.currentCoordinates.y };
+};
 
 export default function BoardPage() {
   const { orgId = "", boardId = "" } = useParams();
@@ -61,7 +81,7 @@ export default function BoardPage() {
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 180, tolerance: 8 } }),
-    useSensor(KeyboardSensor),
+    useSensor(KeyboardSensor, { coordinateGetter: columnKeyboardCoordinates }),
   );
 
   async function moveCard(cardId: string, status: CardStatus) {
@@ -227,7 +247,7 @@ function Column({
     <section
       ref={setNodeRef}
       aria-label={`${title} column, ${cards.length} cards`}
-      className={`flex min-h-[18rem] w-[84vw] max-w-[320px] shrink-0 snap-center flex-col rounded-lg border p-3 transition-colors sm:w-auto sm:max-w-none ${
+      className={`relative flex min-h-[18rem] w-[84vw] max-w-[320px] shrink-0 snap-center flex-col rounded-lg border p-3 transition-colors sm:w-auto sm:max-w-none ${
         isOver ? "border-primary bg-primary-soft/60" : dragging ? "border-dashed border-line-strong bg-surface-2/50" : "border-line bg-surface-2/50"
       }`}
     >

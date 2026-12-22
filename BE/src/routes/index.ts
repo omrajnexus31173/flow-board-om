@@ -7,7 +7,8 @@ import * as auth from "../controllers/auth.controller.js";
 import * as ws from "../controllers/workspace.controller.js";
 import { submitContact } from "../controllers/contact.controller.js";
 
-export function buildRouter(): Router {
+/** `authLimit` is only overridden by tests; production uses the configured limit. */
+export function buildRouter(options: { authLimit?: number } = {}): Router {
   const api = Router();
 
   api.get("/health", (_req, res) => {
@@ -17,7 +18,7 @@ export function buildRouter(): Router {
   // ---- Auth (rate limited against brute force) ----
   const authLimiter = rateLimit({
     windowMs: config.rateLimit.windowMs,
-    limit: config.rateLimit.max,
+    limit: options.authLimit ?? config.rateLimit.max,
     standardHeaders: "draft-7",
     legacyHeaders: false,
     handler: (_req, res) =>

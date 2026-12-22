@@ -10,6 +10,9 @@ interface WorkspaceValue {
   activeOrg: Organization | null;
   setActiveOrgId: (id: string) => void;
   reloadOrgs: () => Promise<void>;
+  /** Increments whenever a board is created or deleted, so the sidebar list refetches. */
+  boardsRevision: number;
+  bumpBoards: () => void;
 }
 
 const WorkspaceContext = createContext<WorkspaceValue | null>(null);
@@ -27,6 +30,8 @@ export function WorkspaceProvider({ children, routeOrgId }: { children: ReactNod
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [storedId, setStoredId] = useState<string | null>(readActive);
+  const [boardsRevision, setBoardsRevision] = useState(0);
+  const bumpBoards = useCallback(() => setBoardsRevision((n) => n + 1), []);
 
   const reloadOrgs = useCallback(async () => {
     setError(null);
@@ -59,8 +64,8 @@ export function WorkspaceProvider({ children, routeOrgId }: { children: ReactNod
   }, [orgs, routeOrgId, storedId]);
 
   const value = useMemo(
-    () => ({ orgs, loading, error, activeOrg, setActiveOrgId, reloadOrgs }),
-    [orgs, loading, error, activeOrg, setActiveOrgId, reloadOrgs],
+    () => ({ orgs, loading, error, activeOrg, setActiveOrgId, reloadOrgs, boardsRevision, bumpBoards }),
+    [orgs, loading, error, activeOrg, setActiveOrgId, reloadOrgs, boardsRevision, bumpBoards],
   );
   return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>;
 }

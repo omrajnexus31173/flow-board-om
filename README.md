@@ -52,7 +52,7 @@ The API serves the frontend from the same origin. See [DEPLOY.md](DEPLOY.md).
 ## Tests
 
 ```bash
-npm run test             # API tests (37) + frontend component tests (9)
+npm run test             # API tests (61) + frontend component tests (10)
 npm run lint             # frontend ESLint + backend typecheck
 npm run test:e2e         # Playwright (needs Chromium; see FE/e2e/README.md)
 ```
@@ -65,14 +65,19 @@ What is covered:
   (create, list, invite, remove, update, delete with cascade), last-admin protection,
   boards (create, list, delete, cross-organization rejection), cards (create, edit,
   status change, delete, permissions, cascade on board delete), contact form, and
-  persistence across database reopen.
+  persistence across database reopen, SQLite backup and restore, token algorithm pinning,
+  forged and unsigned tokens, SQL injection attempts, origin and CORS rules, cookie flags,
+  hardening headers, error-message redaction, and the login rate limiter.
 - **Frontend (Vitest + Testing Library):** landing page rendering, navigation and the Features
   menu, contact form validation and submission, login validation and server errors,
   password visibility toggle, signup password rules and confirmation, protected-route
   redirect, session restore from the refresh cookie, and theme switching.
-- **End-to-end (Playwright, not run in this environment):** public pages, direct protected
-  routes, signup to card lifecycle with keyboard drag and reload persistence, theme, logout,
-  and mobile overflow.
+- **End-to-end (Playwright, real Chromium, 3 projects: desktop, tablet touch, mobile):** public
+  pages and navigation, login and signup validation, session persistence across refresh,
+  logout and protected routes, organization create, switch, invite, remove and delete, boards,
+  cards, mouse and touch drag-and-drop across all three columns, keyboard drag, rollback on
+  failure, responsive layout with no horizontal overflow, and light, dark and system themes.
+  Details and the latest results are in [docs/browser-testing.md](docs/browser-testing.md).
 
 ## Security summary
 
@@ -89,10 +94,13 @@ What is covered:
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the full model and the known limitations.
 
+Further docs: [Security audit](docs/SECURITY_AUDIT.md) · [Production readiness](docs/PRODUCTION_READINESS.md) · [Browser testing](docs/browser-testing.md) · [Deployment](DEPLOY.md).
+
 ## Known limitations
 
-- Storage is SQLite. Production Postgres schema is provided but the repositories have not been
-  ported to it yet.
+- Storage is SQLite. The PostgreSQL schema runs in PGlite (PostgreSQL 16.4 in WebAssembly) but has
+  not been run on a live server, and the repositories have not been ported to it yet. See
+  [Production readiness](docs/PRODUCTION_READINESS.md).
 - Invitations add an existing user directly (no accept or decline step), matching the original
   product's behavior.
 - No email verification or password reset yet.

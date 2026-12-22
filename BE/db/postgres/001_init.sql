@@ -42,7 +42,8 @@ create table if not exists organizations (
   created_at  timestamptz not null default now(),
   updated_at  timestamptz not null default now()
 );
-create unique index if not exists organizations_name_key on organizations (lower(name));
+-- Org names are unique per creator, case-insensitively (matches SQLite migration v3).
+create unique index if not exists organizations_owner_name_key on organizations (created_by, lower(name));
 
 create table if not exists organization_members (
   id              uuid primary key default gen_random_uuid(),
@@ -87,6 +88,8 @@ create table if not exists contact_messages (
 );
 
 -- Lock the tables down for the public anon/authenticated API roles.
+-- Note: enabling RLS without policies denies anon/authenticated roles. The API must connect as a
+-- role that bypasses RLS (table owner or a role with BYPASSRLS). Verify this before go-live.
 alter table users               enable row level security;
 alter table sessions            enable row level security;
 alter table organizations       enable row level security;

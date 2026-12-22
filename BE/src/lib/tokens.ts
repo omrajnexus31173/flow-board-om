@@ -18,14 +18,20 @@ export interface RefreshTokenPayload {
   jti: string;
 }
 
+/** The only JWT algorithm this service issues or accepts. */
+const JWT_ALG = "HS256" as const;
+
 export function signAccessToken(userId: string, role: UserRole, sessionId: string): string {
   const payload: AccessTokenPayload = { sub: userId, role, sid: sessionId };
-  return jwt.sign(payload, config.accessTokenSecret, { expiresIn: config.accessTokenTtl as jwt.SignOptions["expiresIn"] });
+  return jwt.sign(payload, config.accessTokenSecret, {
+    algorithm: JWT_ALG,
+    expiresIn: config.accessTokenTtl as jwt.SignOptions["expiresIn"],
+  });
 }
 
 export function signRefreshToken(userId: string, sessionId: string): string {
   const payload: RefreshTokenPayload = { sub: userId, sid: sessionId, typ: "refresh", jti: crypto.randomUUID() };
-  return jwt.sign(payload, config.refreshTokenSecret, { expiresIn: config.refreshTokenTtlSeconds });
+  return jwt.sign(payload, config.refreshTokenSecret, { algorithm: JWT_ALG, expiresIn: config.refreshTokenTtlSeconds });
 }
 
 export type VerifyResult<T> =
@@ -34,7 +40,7 @@ export type VerifyResult<T> =
 
 export function verifyAccessToken(token: string): VerifyResult<AccessTokenPayload> {
   try {
-    const payload = jwt.verify(token, config.accessTokenSecret) as AccessTokenPayload;
+    const payload = jwt.verify(token, config.accessTokenSecret, { algorithms: [JWT_ALG] }) as AccessTokenPayload;
     if (!payload.sub || !payload.sid) return { ok: false, reason: "malformed" };
     return { ok: true, payload };
   } catch (err) {
@@ -44,7 +50,7 @@ export function verifyAccessToken(token: string): VerifyResult<AccessTokenPayloa
 
 export function verifyRefreshToken(token: string): VerifyResult<RefreshTokenPayload> {
   try {
-    const payload = jwt.verify(token, config.refreshTokenSecret) as RefreshTokenPayload;
+    const payload = jwt.verify(token, config.refreshTokenSecret, { algorithms: [JWT_ALG] }) as RefreshTokenPayload;
     if (!payload.sub || !payload.sid || payload.typ !== "refresh") {
       return { ok: false, reason: "malformed" };
     }

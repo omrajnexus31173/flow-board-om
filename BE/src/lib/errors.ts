@@ -35,7 +35,8 @@ export function mapError(err: unknown): AppError {
   if (e?.code === "SQLITE_CONSTRAINT_UNIQUE" || e?.code === "23505") {
     return new AppError("A user with that username or email already exists", 409, "conflict");
   }
-  return new AppError(e?.message || "An unexpected error occurred", 500, "internal_error");
+  // Internal details (SQL text, file paths) stay on the server; app.ts logs the original error.
+  return new AppError("An unexpected error occurred", 500, "internal_error");
 }
 
 export function sendError(res: Response, err: AppError): void {

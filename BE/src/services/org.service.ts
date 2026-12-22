@@ -11,7 +11,7 @@ export const orgService = {
   },
 
   create(userId: string, input: { name: string; description: string }): Organization {
-    if (orgRepo.findByName(input.name)) throw errors.conflict("An organization with that name already exists");
+    if (orgRepo.findByNameForOwner(input.name, userId)) throw errors.conflict("You already have an organization with that name");
     return orgRepo.create({ id: newId(), name: input.name, description: input.description, createdBy: userId });
   },
 
@@ -32,8 +32,8 @@ export const orgService = {
     const { org } = loadOrgForAdmin(orgId, userId);
     const name = input.name ?? org.name;
     const description = input.description ?? org.description;
-    const clash = orgRepo.findByName(name);
-    if (clash && clash.id !== orgId) throw errors.conflict("An organization with that name already exists");
+    const clash = orgRepo.findByNameForOwner(name, org.createdBy);
+    if (clash && clash.id !== orgId) throw errors.conflict("You already have an organization with that name");
     return orgRepo.update(orgId, name, description)!;
   },
 

@@ -118,6 +118,19 @@ describe("organizations", () => {
     expect(ok.body.organization.orgName).toBe("Renamed");
   });
 
+  it("scopes organization names to their creator (case-insensitive)", async () => {
+    const a = await registerUser("scopeA");
+    const b = await registerUser("scopeB");
+    const first = await request(app).post("/api/org/create").set(auth(a)).send({ orgName: "Shared Name" });
+    expect(first.status).toBe(201);
+    // Another user may use the same name; the response must not reveal that it exists for someone else.
+    const other = await request(app).post("/api/org/create").set(auth(b)).send({ orgName: "shared name" });
+    expect(other.status).toBe(201);
+    const dup = await request(app).post("/api/org/create").set(auth(a)).send({ orgName: "SHARED NAME" });
+    expect(dup.status).toBe(409);
+    expect(dup.body.error.message).not.toMatch(/exists/i);
+  });
+
   it("rejects an organization name over 80 characters", async () => {
     const owner = await registerUser("own6");
     const res = await request(app).post("/api/org/create").set(auth(owner)).send({ orgName: "x".repeat(81) });

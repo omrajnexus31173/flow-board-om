@@ -1,24 +1,80 @@
 import { defineConfig, devices } from "@playwright/test";
+import os from "node:os";
+import path from "node:path";
 
-// E2E runs against a built app served by the API (same origin, as in production).
-// Start it first:  npm run build --prefix FE && npm start --prefix BE
-// Then:            npm run test:e2e --prefix FE
-const baseURL = process.env.E2E_BASE_URL ?? "http://localhost:5001";
+/*
+ * Browser tests run against the PRODUCTION build: the API serves the built SPA on one
+ * origin, with NODE_ENV=production settings (secure cookies, production CSP).
+ *
+ * Usage:
+ *   npm run build                       # builds FE/dist and BE/dist
+ *   npm run test:e2e                    # starts BE/dist on a temporary database
+ *
+ * Environment overrides:
+ *   E2E_BASE_URL=https://staging.example   use an already running server (no webServer)
+ *   PW_CHROMIUM_PATH=/path/to/chrome       use a specific Chromium executable
+ */
+
+const PORT = Number(process.env.E2E_PORT ?? 5055);
+const externalServer = process.env.E2E_BASE_URL;
+const baseURL = externalServer ?? `http://localhost:${PORT}`;
+const chromiumPath = process.env.PW_CHROMIUM_PATH || undefined;
+const launchOptions = chromiumPath ? { launchOptions: { executablePath: chromiumPath } } : {};
+
+// Fresh database per run so tests never see stale data.
+const dbFile = path.join(os.tmpdir(), `flowboard-e2e-${process.pid}-${Date.now()}.db`);
 
 export default defineConfig({
   testDir: "e2e",
-  timeout: 45_000,
+  timeout: 60_000,
+  expect: { timeout: 10_000 },
   fullyParallel: false,
   workers: 1,
   retries: 0,
-  reporter: [["list"]],
+  reporter: [["list"], ["html", { open: "never", outputFolder: "playwright-report" }], ["json", { outputFile: "test-results/results.json" }]],
+  outputDir: "test-results",
   use: {
     baseURL,
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
+    video: "off",
+    ...launchOptions,
   },
+  webServer: externalServer
+    ? undefined
+    : {
+        command: "node dist/server.js",
+        cwd: "../BE",
+        url: `${baseURL}/api/health`,
+        reuseExistingServer: false,
+        timeout: 60_000,
+        stdout: "ignore",
+        stderr: "pipe",
+        env: {
+          NODE_ENV: "production",
+          PORT: String(PORT),
+          DB_PATH: dbFile,
+          PUBLIC_URL: baseURL,
+          // Test-only secrets. Production must use real secrets from the host.
+          ACCESS_TOKEN_SECRET: "e2e-access-secret-0123456789abcdef",
+          REFRESH_TOKEN_SECRET: "e2e-refresh-secret-0123456789abcdef",
+          // Keep auth rate limiting out of the way for many sign-ups; it is tested in the API suite.
+          RATE_LIMIT_MAX: "1000",
+          BCRYPT_ROUNDS: "4",
+        },
+      },
   projects: [
-    { name: "desktop-chromium", use: { ...devices["Desktop Chrome"] } },
-    { name: "mobile-chromium", use: { ...devices["Pixel 7"] }, grepInvert: /@desktop-only/ },
+    {
+      name: "desktop",
+      use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 }, ...launchOptions },
+    },
+    {
+      name: "tablet",
+      use: { ...devices["Desktop Chrome"], viewport: { width: 820, height: 1180 }, hasTouch: true, ...launchOptions },
+    },
+    {
+      name: "mobile",
+      use: { ...devices["Pixel 7"], ...launchOptions },
+    },
   ],
 });

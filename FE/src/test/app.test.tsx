@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { screen, waitFor, fireEvent } from "@testing-library/react";
+import { screen, waitFor, fireEvent, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Routes, Route } from "react-router-dom";
 import { renderWithProviders, mockFetch } from "./render";
@@ -44,9 +44,10 @@ describe("public website", () => {
     const nav = await screen.findByRole("navigation", { name: /primary/i });
     expect(nav).toHaveTextContent("Pricing");
     expect(nav).toHaveTextContent("FAQ");
-    const features = screen.getByRole("button", { name: /features/i });
+    const features = within(nav).getByRole("button", { name: /features/i });
     await userEvent.click(features);
-    expect(screen.getByRole("link", { name: /kanban boards/i })).toBeInTheDocument();
+    expect(features).toHaveAttribute("aria-expanded", "true");
+    expect(within(nav).getByRole("link", { name: /kanban boards/i })).toBeInTheDocument();
   });
 
   it("validates the contact form before sending and submits to the real API", async () => {
@@ -143,7 +144,22 @@ describe("protected routes", () => {
     expect(screen.queryByText("Secret workspace")).not.toBeInTheDocument();
   });
 
+  it("makes no refresh request for anonymous visitors (no session hint cookie)", async () => {
+    const spy = mockFetch({});
+    renderWithProviders(
+      <Routes>
+        <Route element={<GuestOnly />}>
+          <Route path="/login" element={<p>Log in here</p>} />
+        </Route>
+      </Routes>,
+      { route: "/login" },
+    );
+    expect(await screen.findByText("Log in here")).toBeInTheDocument();
+    expect(spy.mock.calls.some(([url]) => String(url).includes("/api/auth/refresh-token"))).toBe(false);
+  });
+
   it("lets a valid refresh cookie restore the session on page load", async () => {
+    document.cookie = "fb_session=1; path=/";
     mockFetch({
       "POST /api/auth/refresh-token": () => ({
         status: 200,
@@ -159,6 +175,7 @@ describe("protected routes", () => {
       { route: "/app" },
     );
     expect(await screen.findByText("Welcome back")).toBeInTheDocument();
+    document.cookie = "fb_session=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
   });
 });
 

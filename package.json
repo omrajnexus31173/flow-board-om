@@ -11,6 +11,6 @@
     "start": "npm start --prefix BE",
     "test": "npm test --prefix BE && npm test --prefix FE",
     "lint": "npm run lint --prefix FE && npm run typecheck --prefix BE",
-    "test:e2e": "npm run test:e2e --prefix FE"
+    "test:e2e": "npm run build && npm run test:e2e --prefix FE"
   }
 }

@@ -24,7 +24,7 @@ Never commit real values. See `BE/.env.example` for the full list.
 | `REFRESH_TOKEN_SECRET` | **yes** | random, ≥ 16 chars, different from the access secret | Signs refresh tokens. Mark as *sensitive*. |
 | `DATABASE_URL` | **yes** | `postgresql://…` from Supabase | Database connection. Must be a Postgres URL in production. Mark as *sensitive*. |
 | `PUBLIC_URL` | recommended | `https://<your-domain>` | Enables the HTTPS-only CSP directive. |
-| `DATABASE_CA_CERT` | no | PEM text | Only if the database requires a custom CA. |
+| `DATABASE_CA_CERT` | **yes for Supabase** | PEM text of the Supabase CA (Database → Settings → SSL Configuration) | Trusted in addition to the default roots so the TLS chain verifies. Real line breaks or literal `\n` escapes both work. Verification stays on. Without it, the API returns 503 with `self-signed certificate in certificate chain`. Mark as *sensitive*. |
 | `DB_POOL_MAX` | no | `5` | Connections per warm function instance. Keep small. |
 | `ACCESS_TOKEN_TTL` | no | `15m` | Access token lifetime. |
 | `REFRESH_TOKEN_TTL_DAYS` | no | `7` | Refresh token and session lifetime. |
@@ -37,7 +37,7 @@ Generate secrets locally (do not paste them into chat or logs):
 node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
 ```
 
-The API refuses to start in production when a secret is missing or too short, when the two
+Boot logs `[boot] database TLS: caCert=missing|invalid|valid`, and `GET /api/health` reports the same status under `database.tls.caCert`. The API refuses to start in production when a secret is missing or too short, when the two
 secrets are equal, or when `DATABASE_URL` is not a PostgreSQL URL.
 
 ## 2. Database (Supabase)

@@ -3,9 +3,12 @@ dotenv.config();
 
 import { config } from "./config.js";
 import { closeDb, initDatabase } from "./db/index.js";
+import { diagnoseCaCert } from "./db/tls.js";
 import { createApp } from "./app.js";
 import { sessionRepo } from "./repositories/session.repository.js";
 
+const ca = diagnoseCaCert(config.databaseCaCert);
+console.log(`[boot] database TLS: caCert=${ca.status} certificates=${ca.certificates}`);
 const db = await initDatabase(config.databaseUrl, { sslCa: config.databaseCaCert || undefined });
 await sessionRepo.deleteExpired();
 

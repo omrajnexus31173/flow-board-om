@@ -1,5 +1,6 @@
 import path from "node:path";
 import crypto from "node:crypto";
+import { normalizePem } from "./db/tls.js";
 
 function env(name: string, fallback?: string): string {
   const value = process.env[name];
@@ -49,9 +50,9 @@ export const config = {
   isProduction,
   port: Number(env("PORT", "5001")) || 5001,
   databaseUrl,
-  // Optional PEM CA certificate for verifying the database TLS certificate.
-  // Accept the PEM with real line breaks, or with "\n" escapes when it was pasted as one line.
-  databaseCaCert: env("DATABASE_CA_CERT", "").replace(/\\n/g, "\n"),
+  // Optional PEM CA certificate for verifying the database TLS certificate (Supabase CA).
+  // Literal "\n" escapes from single-line environment variables are normalised by normalizePem.
+  databaseCaCert: normalizePem(env("DATABASE_CA_CERT", "")),
   accessTokenSecret: secret("ACCESS_TOKEN_SECRET"),
   refreshTokenSecret: secret("REFRESH_TOKEN_SECRET"),
   accessTokenTtl: env("ACCESS_TOKEN_TTL", "15m"),

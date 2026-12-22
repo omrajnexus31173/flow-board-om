@@ -1,6 +1,5 @@
 import path from "node:path";
 import crypto from "node:crypto";
-import fs from "node:fs";
 
 function env(name: string, fallback?: string): string {
   const value = process.env[name];
@@ -29,19 +28,15 @@ function secret(name: string): string {
 const cwd = process.cwd();
 
 // Access and refresh tokens must never share a key: a leaked access secret must not mint refresh tokens.
-if (isProduction && process.env.ACCESS_TOKEN_SECRET === process.env.REFRESH_TOKEN_SECRET) {
+if (isProduction && process.env.ACCESS_TOKEN_SECRET && process.env.ACCESS_TOKEN_SECRET === process.env.REFRESH_TOKEN_SECRET) {
   throw new Error("ACCESS_TOKEN_SECRET and REFRESH_TOKEN_SECRET must be different in production");
 }
 
-// Database location. In-memory (":memory:") is used by tests.
-const dbPath =
-  env("DB_PATH") ||
-  (isProduction ? path.join(cwd, "data", "flow-board.db") : path.join(cwd, "data", "flow-board.dev.db"));
-
-// Ensure parent directory exists when using a file DB.
-if (dbPath && dbPath !== ":memory:") {
-  const dir = path.dirname(dbPath);
-  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+// Database. Production requires a PostgreSQL URL (Supabase). Local development uses a persistent
+// PGlite data directory by default; tests set "pglite:memory" explicitly.
+const databaseUrl = env("DATABASE_URL", isProduction ? "" : `pglite:${path.join(process.cwd(), "data", "flow-board-dev")}`);
+if (isProduction && !/^postgres(ql)?:\/\//.test(databaseUrl)) {
+  throw new Error("DATABASE_URL must be a postgres:// or postgresql:// connection string in production");
 }
 
 const clientOrigins = env("CLIENT_ORIGIN")
@@ -53,7 +48,9 @@ export const config = {
   nodeEnv,
   isProduction,
   port: Number(env("PORT", "5001")) || 5001,
-  dbPath,
+  databaseUrl,
+  // Optional PEM CA certificate for verifying the database TLS certificate.
+  databaseCaCert: env("DATABASE_CA_CERT", ""),
   accessTokenSecret: secret("ACCESS_TOKEN_SECRET"),
   refreshTokenSecret: secret("REFRESH_TOKEN_SECRET"),
   accessTokenTtl: env("ACCESS_TOKEN_TTL", "15m"),

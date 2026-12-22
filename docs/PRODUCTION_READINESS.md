@@ -1,5 +1,11 @@
 # Production readiness (Phase 11)
 
+> **Superseded (PostgreSQL migration).** This report describes the SQLite-era build. The API now
+> runs on PostgreSQL (Supabase in production, PGlite in tests). The SQLite backup script and its tests
+> were removed. Read the sections on SQLite storage and backup as historical. Current deployment
+> steps are in [DEPLOY.md](../DEPLOY.md).
+
+
 Status as of branch `arena/27e766f3-flow-board-om`. **Not deployed.** No public deployment,
 external service, production database, or production credential was used or changed for this
 phase. Each item is marked with what was actually verified.

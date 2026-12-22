@@ -1,5 +1,5 @@
-import crypto from "node:crypto";
 import { getDb } from "../db/index.js";
+import { isUuid, iso } from "../db/values.js";
 import type { Organization, Member, MemberRole } from "../types.js";
 
 interface OrgRow {
@@ -7,8 +7,8 @@ interface OrgRow {
   name: string;
   description: string;
   created_by: string;
-  created_at: string;
-  updated_at: string;
+  created_at: Date | string;
+  updated_at: Date | string;
 }
 
 interface MemberRow {
@@ -17,7 +17,7 @@ interface MemberRow {
   user_id: string;
   username: string;
   role: MemberRole;
-  created_at: string;
+  created_at: Date | string;
 }
 
 const MEMBER_SELECT = `
@@ -31,8 +31,8 @@ function mapOrg(row: OrgRow): Organization {
     name: row.name,
     description: row.description,
     createdBy: row.created_by,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
+    createdAt: iso(row.created_at),
+    updatedAt: iso(row.updated_at),
   };
 }
 
@@ -43,139 +43,148 @@ function mapMember(row: MemberRow): Member {
     userId: row.user_id,
     username: row.username,
     role: row.role,
-    createdAt: row.created_at,
+    createdAt: iso(row.created_at),
   };
 }
 
 export const orgRepo = {
-  /** Creates the organization and makes the creator its first admin, atomically. */
-  create(input: { id: string; name: string; description: string; createdBy: string }): Organization {
+  /** Creates the organization and makes the creator its first admin, in one transaction. */
+  async create(input: { id: string; name: string; description: string; createdBy: string }): Promise<Organization> {
     const db = getDb();
-    db.transaction(() => {
-      db.prepare("INSERT INTO organizations (id, name, description, created_by) VALUES (?, ?, ?, ?)").run(
+    await db.transaction(async (tx) => {
+      await tx.query("INSERT INTO organizations (id, name, description, created_by) VALUES ($1, $2, $3, $4)", [
         input.id,
         input.name,
         input.description,
         input.createdBy,
+      ]);
+      await tx.query(
+        "INSERT INTO organization_members (id, organization_id, user_id, role) VALUES (gen_random_uuid(), $1, $2, 'admin')",
+        [input.id, input.createdBy],
       );
-      db.prepare(
-        "INSERT INTO organization_members (id, organization_id, user_id, role) VALUES (?, ?, ?, 'admin')",
-      ).run(crypto.randomUUID(), input.id, input.createdBy);
-    })();
-    return this.findById(input.id)!;
+    });
+    return (await this.findById(input.id))!;
   },
 
   /** Case-insensitive name lookup among organizations created by one user. */
-  findByNameForOwner(name: string, ownerId: string): Organization | null {
-    const row = getDb()
-      .prepare("SELECT * FROM organizations WHERE created_by = ? AND lower(name) = lower(?)")
-      .get(ownerId, name) as OrgRow | undefined;
-    return row ? mapOrg(row) : null;
+  async findByNameForOwner(name: string, ownerId: string): Promise<Organization | null> {
+    if (!isUuid(ownerId)) return null;
+    const rows = await getDb().query<OrgRow>(
+      "SELECT * FROM organizations WHERE created_by = $1 AND lower(name) = lower($2)",
+      [ownerId, name],
+    );
+    return rows[0] ? mapOrg(rows[0]) : null;
   },
 
-  findById(id: string): Organization | null {
-    const row = getDb().prepare("SELECT * FROM organizations WHERE id = ?").get(id) as OrgRow | undefined;
-    return row ? mapOrg(row) : null;
+  async findById(id: string): Promise<Organization | null> {
+    if (!isUuid(id)) return null;
+    const rows = await getDb().query<OrgRow>("SELECT * FROM organizations WHERE id = $1", [id]);
+    return rows[0] ? mapOrg(rows[0]) : null;
   },
 
   /** Organizations the user is a member of. */
-  listForUser(userId: string): Organization[] {
-    const rows = getDb()
-      .prepare(
-        `SELECT o.* FROM organizations o
-         JOIN organization_members m ON m.organization_id = o.id
-         WHERE m.user_id = ? ORDER BY o.created_at DESC`,
-      )
-      .all(userId) as OrgRow[];
+  async listForUser(userId: string): Promise<Organization[]> {
+    if (!isUuid(userId)) return [];
+    const rows = await getDb().query<OrgRow>(
+      `SELECT o.* FROM organizations o
+       JOIN organization_members m ON m.organization_id = o.id
+       WHERE m.user_id = $1 ORDER BY o.created_at DESC`,
+      [userId],
+    );
     return rows.map(mapOrg);
   },
 
-  update(id: string, name: string, description: string): Organization | null {
-    getDb()
-      .prepare("UPDATE organizations SET name = ?, description = ?, updated_at = datetime('now') WHERE id = ?")
-      .run(name, description, id);
+  async update(id: string, name: string, description: string): Promise<Organization | null> {
+    await getDb().query("UPDATE organizations SET name = $1, description = $2, updated_at = now() WHERE id = $3", [
+      name,
+      description,
+      id,
+    ]);
     return this.findById(id);
   },
 
-  delete(id: string): void {
-    getDb().prepare("DELETE FROM organizations WHERE id = ?").run(id);
+  async delete(id: string): Promise<void> {
+    await getDb().query("DELETE FROM organizations WHERE id = $1", [id]);
   },
 
   // --- members ---
-  findMembership(orgId: string, userId: string): Member | null {
-    const row = getDb()
-      .prepare(`${MEMBER_SELECT} WHERE m.organization_id = ? AND m.user_id = ?`)
-      .get(orgId, userId) as MemberRow | undefined;
-    return row ? mapMember(row) : null;
+  async findMembership(orgId: string, userId: string): Promise<Member | null> {
+    if (!isUuid(orgId) || !isUuid(userId)) return null;
+    const rows = await getDb().query<MemberRow>(`${MEMBER_SELECT} WHERE m.organization_id = $1 AND m.user_id = $2`, [
+      orgId,
+      userId,
+    ]);
+    return rows[0] ? mapMember(rows[0]) : null;
   },
 
-  listMembers(orgId: string): Member[] {
-    const rows = getDb()
-      .prepare(`${MEMBER_SELECT} WHERE m.organization_id = ? ORDER BY m.role DESC, m.created_at ASC`)
-      .all(orgId) as MemberRow[];
+  async listMembers(orgId: string): Promise<Member[]> {
+    const rows = await getDb().query<MemberRow>(
+      `${MEMBER_SELECT} WHERE m.organization_id = $1 ORDER BY m.role DESC, m.created_at ASC`,
+      [orgId],
+    );
     return rows.map(mapMember);
   },
 
-  isAdmin(orgId: string, userId: string): boolean {
-    return Boolean(
-      getDb()
-        .prepare("SELECT 1 FROM organization_members WHERE organization_id = ? AND user_id = ? AND role = 'admin'")
-        .get(orgId, userId),
+  async isAdmin(orgId: string, userId: string): Promise<boolean> {
+    if (!isUuid(orgId) || !isUuid(userId)) return false;
+    const rows = await getDb().query(
+      "SELECT 1 FROM organization_members WHERE organization_id = $1 AND user_id = $2 AND role = 'admin'",
+      [orgId, userId],
     );
+    return rows.length > 0;
   },
 
-  countAdmins(orgId: string): number {
-    const row = getDb()
-      .prepare("SELECT COUNT(*) AS c FROM organization_members WHERE organization_id = ? AND role = 'admin'")
-      .get(orgId) as { c: number };
-    return row.c;
+  async countAdmins(orgId: string): Promise<number> {
+    const rows = await getDb().query<{ c: number }>(
+      "SELECT COUNT(*)::int AS c FROM organization_members WHERE organization_id = $1 AND role = 'admin'",
+      [orgId],
+    );
+    return rows[0].c;
   },
 
-  addMember(input: { id: string; orgId: string; userId: string; role: MemberRole }): Member {
-    getDb()
-      .prepare("INSERT INTO organization_members (id, organization_id, user_id, role) VALUES (?, ?, ?, ?)")
-      .run(input.id, input.orgId, input.userId, input.role);
-    return this.findMembership(input.orgId, input.userId)!;
+  async addMember(input: { id: string; orgId: string; userId: string; role: MemberRole }): Promise<Member> {
+    await getDb().query(
+      "INSERT INTO organization_members (id, organization_id, user_id, role) VALUES ($1, $2, $3, $4)",
+      [input.id, input.orgId, input.userId, input.role],
+    );
+    return (await this.findMembership(input.orgId, input.userId))!;
   },
 
-  removeMember(orgId: string, userId: string): void {
-    getDb()
-      .prepare("DELETE FROM organization_members WHERE organization_id = ? AND user_id = ?")
-      .run(orgId, userId);
+  async removeMember(orgId: string, userId: string): Promise<void> {
+    await getDb().query("DELETE FROM organization_members WHERE organization_id = $1 AND user_id = $2", [orgId, userId]);
   },
 
   /** Aggregate stats across all organizations a user belongs to. */
-  summaryForUser(userId: string): { organizations: number; members: number; open: number; done: number } {
+  async summaryForUser(userId: string): Promise<{ organizations: number; members: number; open: number; done: number }> {
     const db = getDb();
-    const orgIds = (
-      db.prepare("SELECT organization_id FROM organization_members WHERE user_id = ?").all(userId) as {
-        organization_id: string;
-      }[]
-    ).map((o) => o.organization_id);
+    if (!isUuid(userId)) return { organizations: 0, members: 0, open: 0, done: 0 };
+    const orgRows = await db.query<{ organization_id: string }>(
+      "SELECT organization_id FROM organization_members WHERE user_id = $1",
+      [userId],
+    );
+    const orgIds = orgRows.map((o) => o.organization_id);
     if (orgIds.length === 0) return { organizations: 0, members: 0, open: 0, done: 0 };
 
-    const orgPh = orgIds.map(() => "?").join(",");
-    const memberCount = db
-      .prepare(`SELECT COUNT(DISTINCT user_id) AS c FROM organization_members WHERE organization_id IN (${orgPh})`)
-      .get(...orgIds) as { c: number };
-
-    const boardIds = (
-      db.prepare(`SELECT id FROM boards WHERE organization_id IN (${orgPh})`).all(...orgIds) as { id: string }[]
-    ).map((b) => b.id);
+    const members = await db.query<{ c: number }>(
+      "SELECT COUNT(DISTINCT user_id)::int AS c FROM organization_members WHERE organization_id = ANY($1::uuid[])",
+      [orgIds],
+    );
+    const boards = await db.query<{ id: string }>("SELECT id FROM boards WHERE organization_id = ANY($1::uuid[])", [orgIds]);
+    const boardIds = boards.map((b) => b.id);
 
     let open = 0;
     let done = 0;
     if (boardIds.length) {
-      const boardPh = boardIds.map(() => "?").join(",");
-      const counts = db
-        .prepare(`SELECT status, COUNT(*) AS c FROM cards WHERE board_id IN (${boardPh}) GROUP BY status`)
-        .all(...boardIds) as { status: string; c: number }[];
+      const counts = await db.query<{ status: string; c: number }>(
+        "SELECT status, COUNT(*)::int AS c FROM cards WHERE board_id = ANY($1::uuid[]) GROUP BY status",
+        [boardIds],
+      );
       for (const row of counts) {
         if (row.status === "done") done += row.c;
         else open += row.c;
       }
     }
 
-    return { organizations: orgIds.length, members: memberCount.c, open, done };
+    return { organizations: orgIds.length, members: members[0].c, open, done };
   },
 };

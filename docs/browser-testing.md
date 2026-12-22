@@ -1,7 +1,7 @@
 # Browser testing
 
 Flow Board is tested in a real Chromium browser with Playwright. Nothing in these tests is
-mocked at the application level. The API, SQLite database, and frontend build all run as in
+mocked at the application level. The API, PostgreSQL database (PGlite behind the wire protocol), and frontend build all run as in
 production (the API serves `FE/dist`).
 
 ## Running
@@ -12,7 +12,7 @@ npm run test:e2e --prefix FE                          # all projects
 PW_CHROMIUM_PATH=/path/to/chromium npm run test:e2e --prefix FE   # use a specific browser binary
 ```
 
-`playwright.config.ts` starts `BE/dist/server.js` on port 5055 with a fresh temporary SQLite
+`playwright.config.ts` starts `BE/dist/server.js` on port 5055 with a fresh in-memory PostgreSQL (PGlite behind the wire protocol)
 database for each run. To test a deployed site instead, set `E2E_BASE_URL`. The suite then
 does not start its own server, so run it only against a database you are allowed to write to.
 

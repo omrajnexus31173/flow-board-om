@@ -19,11 +19,13 @@ BE/                  Express + TypeScript API
   src/routes         Route table (/api/...)
   src/controllers    HTTP handlers and DTO mapping
   src/services       Business rules and permission checks
-  src/repositories   SQL access (better-sqlite3)
+  src/repositories   SQL access (PostgreSQL via pg)
   src/middleware     Authentication, origin protection, JSON errors
   src/db             Migrations and connection
-  db/postgres        PostgreSQL / Supabase schema for production
+  db/postgres        Reference copy of the PostgreSQL schema (review only)
   tests/             Vitest + Supertest API tests (auth, sessions, orgs, boards, cards)
+api/index.mjs        Vercel Function entry (wraps BE/dist/vercel.js)
+vercel.json          Vercel build, function and rewrite settings
 ARCHITECTURE.md      Architecture report, data model, API contract, security model
 DEPLOY.md            Environment variables, build, deploy, troubleshooting
 ```
@@ -34,7 +36,7 @@ Requirements: Node.js 22 LTS.
 
 ```bash
 npm run install:all      # installs FE and BE dependencies
-npm run dev:api          # API on http://localhost:5001 (SQLite in ./BE/data)
+npm run dev:api          # API on http://localhost:5001 (PGlite data in ./BE/data/flow-board-dev)
 npm run dev:web          # Vite on http://localhost:5173 (proxies /api to the API)
 ```
 
@@ -44,7 +46,7 @@ Open http://localhost:5173. Sign up, create an organization, add a board, and st
 
 ```bash
 npm run build            # builds FE/dist and BE/dist
-NODE_ENV=production ACCESS_TOKEN_SECRET=... REFRESH_TOKEN_SECRET=... DB_PATH=/path/flow.db PORT=8080 npm start
+NODE_ENV=production ACCESS_TOKEN_SECRET=... REFRESH_TOKEN_SECRET=... DATABASE_URL=postgresql://... PORT=8080 npm start
 ```
 
 The API serves the frontend from the same origin. See [DEPLOY.md](DEPLOY.md).
@@ -52,20 +54,20 @@ The API serves the frontend from the same origin. See [DEPLOY.md](DEPLOY.md).
 ## Tests
 
 ```bash
-npm run test             # API tests (61) + frontend component tests (10)
+npm run test             # API tests (60) + frontend component tests (10)
 npm run lint             # frontend ESLint + backend typecheck
 npm run test:e2e         # Playwright (needs Chromium; see FE/e2e/README.md)
 ```
 
 What is covered:
 
-- **API (Vitest + Supertest, in-memory SQLite):** registration and login, invalid credentials,
+- **API (Vitest + Supertest, in-memory PostgreSQL via PGlite):** registration and login, invalid credentials,
   refresh-token rotation, refresh-token reuse detection (revokes all sessions), logout and
   revocation, expired access tokens, expired sessions, origin rejection, organizations
   (create, list, invite, remove, update, delete with cascade), last-admin protection,
   boards (create, list, delete, cross-organization rejection), cards (create, edit,
   status change, delete, permissions, cascade on board delete), contact form, and
-  persistence across database reopen, SQLite backup and restore, token algorithm pinning,
+  persistence across database reopen, migration idempotency, token algorithm pinning,
   forged and unsigned tokens, SQL injection attempts, origin and CORS rules, cookie flags,
   hardening headers, error-message redaction, and the login rate limiter.
 - **Frontend (Vitest + Testing Library):** landing page rendering, navigation and the Features
@@ -98,9 +100,8 @@ Further docs: [Security audit](docs/SECURITY_AUDIT.md) · [Production readiness]
 
 ## Known limitations
 
-- Storage is SQLite. The PostgreSQL schema runs in PGlite (PostgreSQL 16.4 in WebAssembly) but has
-  not been run on a live server, and the repositories have not been ported to it yet. See
-  [Production readiness](docs/PRODUCTION_READINESS.md).
+- Production storage is Supabase PostgreSQL. Browser and API tests run the same SQL on PGlite
+  (PostgreSQL in WebAssembly), not on a Supabase project. See [Deployment](DEPLOY.md).
 - Invitations add an existing user directly (no accept or decline step), matching the original
   product's behavior.
 - No email verification or password reset yet.

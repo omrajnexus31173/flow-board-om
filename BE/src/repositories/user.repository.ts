@@ -1,4 +1,5 @@
 import { getDb } from "../db/index.js";
+import { isUuid, iso } from "../db/values.js";
 import type { User, UserRole } from "../types.js";
 
 interface UserRow {
@@ -7,8 +8,8 @@ interface UserRow {
   email: string;
   password_hash: string;
   role: UserRole;
-  created_at: string;
-  updated_at: string;
+  created_at: Date | string;
+  updated_at: Date | string;
 }
 
 function mapUser(row: UserRow): User {
@@ -17,58 +18,45 @@ function mapUser(row: UserRow): User {
     username: row.username,
     email: row.email,
     role: row.role,
-    createdAt: row.created_at,
+    createdAt: iso(row.created_at),
   };
 }
 
 export const userRepo = {
-  findByUsername(username: string): User | null {
-    const row = getDb()
-      .prepare("SELECT * FROM users WHERE username = ?")
-      .get(username) as UserRow | undefined;
-    return row ? mapUser(row) : null;
+  async findByUsername(username: string): Promise<User | null> {
+    const rows = await getDb().query<UserRow>("SELECT * FROM users WHERE username = $1", [username]);
+    return rows[0] ? mapUser(rows[0]) : null;
   },
 
-  findByEmail(email: string): User | null {
-    const row = getDb()
-      .prepare("SELECT * FROM users WHERE lower(email) = lower(?)")
-      .get(email) as UserRow | undefined;
-    return row ? mapUser(row) : null;
+  async findByEmail(email: string): Promise<User | null> {
+    const rows = await getDb().query<UserRow>("SELECT * FROM users WHERE lower(email) = lower($1)", [email]);
+    return rows[0] ? mapUser(rows[0]) : null;
   },
 
-  findById(id: string): User | null {
-    const row = getDb().prepare("SELECT * FROM users WHERE id = ?").get(id) as UserRow | undefined;
-    return row ? mapUser(row) : null;
+  async findById(id: string): Promise<User | null> {
+    if (!isUuid(id)) return null;
+    const rows = await getDb().query<UserRow>("SELECT * FROM users WHERE id = $1", [id]);
+    return rows[0] ? mapUser(rows[0]) : null;
   },
 
-  /** Returns the user row including the password hash (never expose to clients). */
-  findWithPasswordByUsername(username: string): (User & { passwordHash: string }) | null {
-    const row = getDb()
-      .prepare("SELECT * FROM users WHERE username = ?")
-      .get(username) as UserRow | undefined;
-    return row ? { ...mapUser(row), passwordHash: row.password_hash } : null;
-  },
-
-  findByLogin(identifier: string): (User & { passwordHash: string }) | null {
+  /** Looks up by username or email, and returns the password hash (never expose to clients). */
+  async findByLogin(identifier: string): Promise<(User & { passwordHash: string }) | null> {
     const login = identifier.trim();
-    const row = getDb()
-      .prepare("SELECT * FROM users WHERE username = ? OR lower(email) = lower(?)")
-      .get(login, login) as UserRow | undefined;
-    return row ? { ...mapUser(row), passwordHash: row.password_hash } : null;
+    const rows = await getDb().query<UserRow>(
+      "SELECT * FROM users WHERE username = $1 OR lower(email) = lower($1)",
+      [login],
+    );
+    return rows[0] ? { ...mapUser(rows[0]), passwordHash: rows[0].password_hash } : null;
   },
 
-  create(input: {
-    id: string;
-    username: string;
-    email: string;
-    passwordHash: string;
-    role?: UserRole;
-  }): User {
-    getDb()
-      .prepare(
-        "INSERT INTO users (id, username, email, password_hash, role) VALUES (?, ?, ?, ?, ?)",
-      )
-      .run(input.id, input.username, input.email, input.passwordHash, input.role ?? "user");
-    return this.findById(input.id)!;
+  async create(input: { id: string; username: string; email: string; passwordHash: string; role?: UserRole }): Promise<User> {
+    await getDb().query("INSERT INTO users (id, username, email, password_hash, role) VALUES ($1, $2, $3, $4, $5)", [
+      input.id,
+      input.username,
+      input.email,
+      input.passwordHash,
+      input.role ?? "user",
+    ]);
+    return (await this.findById(input.id))!;
   },
 };

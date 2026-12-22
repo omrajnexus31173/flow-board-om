@@ -30,23 +30,23 @@ export function cardDto(c: Card) {
 /* ---------------------------- Organizations ---------------------------- */
 
 export const orgs = {
-  list(req: Request, res: Response) {
-    res.json({ organizations: orgService.listForUser(req.auth!.id).map(orgDto) });
+  async list(req: Request, res: Response) {
+    res.json({ organizations: (await orgService.listForUser(req.auth!.id)).map(orgDto) });
   },
-  create(req: Request, res: Response) {
+  async create(req: Request, res: Response) {
     const v = validator(req.body);
     const name = v.string("orgName", { max: 80 });
     const description = v.string("description", { required: false, max: 500 });
     v.check();
-    res.status(201).json({ organization: orgDto(orgService.create(req.auth!.id, { name, description })) });
+    res.status(201).json({ organization: orgDto(await orgService.create(req.auth!.id, { name, description })) });
   },
-  get(req: Request, res: Response) {
-    res.json({ organization: orgDto(orgService.get(req.auth!.id, param(req, "id"))) });
+  async get(req: Request, res: Response) {
+    res.json({ organization: orgDto(await orgService.get(req.auth!.id, param(req, "id"))) });
   },
-  summary(req: Request, res: Response) {
-    res.json(orgService.summary(req.auth!.id));
+  async summary(req: Request, res: Response) {
+    res.json(await orgService.summary(req.auth!.id));
   },
-  update(req: Request, res: Response) {
+  async update(req: Request, res: Response) {
     const v = validator(req.body);
     const patch: { name?: string; description?: string } = {};
     if (req.body?.orgName !== undefined || req.body?.name !== undefined) {
@@ -55,23 +55,23 @@ export const orgs = {
     if (req.body?.description !== undefined) patch.description = v.string("description", { required: false, max: 500 });
     v.check();
     if (patch.name === undefined && patch.description === undefined) throw errors.badRequest("Nothing to update", "validation_failed");
-    res.json({ organization: orgDto(orgService.update(req.auth!.id, param(req, "id"), patch)) });
+    res.json({ organization: orgDto(await orgService.update(req.auth!.id, param(req, "id"), patch)) });
   },
-  remove(req: Request, res: Response) {
-    orgService.delete(req.auth!.id, param(req, "id"));
+  async remove(req: Request, res: Response) {
+    await orgService.delete(req.auth!.id, param(req, "id"));
     res.status(204).end();
   },
-  members(req: Request, res: Response) {
-    res.json({ members: orgService.listMembers(req.auth!.id, param(req, "id")).map(memberDto) });
+  async members(req: Request, res: Response) {
+    res.json({ members: (await orgService.listMembers(req.auth!.id, param(req, "id"))).map(memberDto) });
   },
-  invite(req: Request, res: Response) {
+  async invite(req: Request, res: Response) {
     const v = validator(req.body);
     const username = v.string("username", { max: 30, pattern: USERNAME_PATTERN });
     v.check();
-    res.status(201).json({ member: memberDto(orgService.invite(req.auth!.id, param(req, "orgId"), username)) });
+    res.status(201).json({ member: memberDto(await orgService.invite(req.auth!.id, param(req, "orgId"), username)) });
   },
-  removeMember(req: Request, res: Response) {
-    orgService.removeMember(req.auth!.id, param(req, "id"), param(req, "userId"));
+  async removeMember(req: Request, res: Response) {
+    await orgService.removeMember(req.auth!.id, param(req, "id"), param(req, "userId"));
     res.status(204).end();
   },
 };
@@ -79,21 +79,21 @@ export const orgs = {
 /* ------------------------------- Boards -------------------------------- */
 
 export const boards = {
-  list(req: Request, res: Response) {
-    res.json({ boards: boardService.listForOrg(req.auth!.id, param(req, "orgId")).map(boardDto) });
+  async list(req: Request, res: Response) {
+    res.json({ boards: (await boardService.listForOrg(req.auth!.id, param(req, "orgId"))).map(boardDto) });
   },
-  create(req: Request, res: Response) {
+  async create(req: Request, res: Response) {
     const v = validator(req.body);
     const name = v.string("name", { max: 80 });
     const description = v.string("description", { required: false, max: 500 });
     v.check();
-    res.status(201).json({ board: boardDto(boardService.create(req.auth!.id, param(req, "orgId"), { name, description })) });
+    res.status(201).json({ board: boardDto(await boardService.create(req.auth!.id, param(req, "orgId"), { name, description })) });
   },
-  get(req: Request, res: Response) {
-    res.json({ board: boardDto(boardService.get(req.auth!.id, param(req, "boardId"))) });
+  async get(req: Request, res: Response) {
+    res.json({ board: boardDto(await boardService.get(req.auth!.id, param(req, "boardId"))) });
   },
-  remove(req: Request, res: Response) {
-    boardService.delete(req.auth!.id, param(req, "boardId"));
+  async remove(req: Request, res: Response) {
+    await boardService.delete(req.auth!.id, param(req, "boardId"));
     res.status(204).end();
   },
 };
@@ -101,17 +101,17 @@ export const boards = {
 /* -------------------------------- Cards -------------------------------- */
 
 export const cards = {
-  list(req: Request, res: Response) {
-    res.json({ cards: cardService.listForBoard(req.auth!.id, param(req, "boardId")).map(cardDto) });
+  async list(req: Request, res: Response) {
+    res.json({ cards: (await cardService.listForBoard(req.auth!.id, param(req, "boardId"))).map(cardDto) });
   },
-  create(req: Request, res: Response) {
+  async create(req: Request, res: Response) {
     const v = validator(req.body);
     const title = v.string("title", { max: 120 });
     const description = v.string("description", { required: false, max: 2000 });
     v.check();
-    res.status(201).json({ card: cardDto(cardService.create(req.auth!.id, param(req, "boardId"), { title, description })) });
+    res.status(201).json({ card: cardDto(await cardService.create(req.auth!.id, param(req, "boardId"), { title, description })) });
   },
-  update(req: Request, res: Response) {
+  async update(req: Request, res: Response) {
     const body = req.body ?? {};
     const v = validator(body);
     const patch: CardPatch = {};
@@ -125,18 +125,18 @@ export const cards = {
     }
     v.check();
     if (Object.keys(patch).length === 0) throw errors.badRequest("Nothing to update", "validation_failed");
-    res.json({ card: cardDto(cardService.update(req.auth!.id, param(req, "cardId"), patch)) });
+    res.json({ card: cardDto(await cardService.update(req.auth!.id, param(req, "cardId"), patch)) });
   },
-  updateStatus(req: Request, res: Response) {
+  async updateStatus(req: Request, res: Response) {
     const status = req.body?.status;
     if (!CARD_STATUSES.includes(status)) {
       throw errors.badRequest("status must be up_next, in_progress, or done", "validation_failed");
     }
-    res.json({ card: cardDto(cardService.update(req.auth!.id, param(req, "cardId"), { status })) });
+    res.json({ card: cardDto(await cardService.update(req.auth!.id, param(req, "cardId"), { status })) });
   },
-  remove(req: Request, res: Response) {
+  async remove(req: Request, res: Response) {
     const userId = req.auth!.id;
-    cardService.delete(userId, param(req, "cardId"), (orgId) => orgRepo.isAdmin(orgId, userId));
+    await cardService.delete(userId, param(req, "cardId"), (orgId) => orgRepo.isAdmin(orgId, userId));
     res.status(204).end();
   },
 };

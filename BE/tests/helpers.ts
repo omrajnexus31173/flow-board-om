@@ -1,13 +1,13 @@
 import request from "supertest";
 import { createApp } from "../src/app.js";
-import { getDb, resetDb } from "../src/db/index.js";
+import { initDatabase, resetDb } from "../src/db/index.js";
 
 export const app = createApp();
 
-export function freshDb() {
-  const db = getDb(":memory:");
-  resetDb(db);
-  return db;
+/** Opens the in-memory test database once per file and clears its rows. */
+export async function freshDb() {
+  await initDatabase("pglite:memory");
+  await resetDb();
 }
 
 let counter = 0;

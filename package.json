@@ -2,7 +2,7 @@
   "name": "flow-board",
   "version": "1.0.0",
   "private": true,
-  "description": "Flow Board: organizations, boards and Kanban cards. Monorepo with FE (React + Vite) and BE (Express + SQLite).",
+  "description": "Flow Board: organizations, boards and Kanban cards. Monorepo with FE (React + Vite) and BE (Express + PostgreSQL).",
   "scripts": {
     "install:all": "npm ci --prefix BE && npm ci --prefix FE",
     "dev:api": "npm run dev --prefix BE",

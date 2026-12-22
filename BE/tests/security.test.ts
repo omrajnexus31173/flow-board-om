@@ -12,8 +12,8 @@ function unsignedToken(payload: Record<string, unknown>): string {
   return `${enc({ alg: "none", typ: "JWT" })}.${enc(payload)}.`;
 }
 
-beforeEach(() => {
-  freshDb();
+beforeEach(async () => {
+  await freshDb();
 });
 
 describe("token verification", () => {
@@ -82,7 +82,7 @@ describe("SQL injection", () => {
     expect(list.status).toBe(200);
     const names = JSON.stringify(list.body);
     expect(names).toContain("DROP TABLE organizations");
-    const count = getDb().prepare("SELECT COUNT(*) AS c FROM organizations").get() as { c: number };
+    const [count] = await getDb().query<{ c: number }>("SELECT COUNT(*)::int AS c FROM organizations");
     expect(count.c).toBe(1);
   });
 

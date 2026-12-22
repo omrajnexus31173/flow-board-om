@@ -6,62 +6,64 @@ import { userRepo } from "../repositories/user.repository.js";
 import type { Member, Organization } from "../types.js";
 
 export const orgService = {
-  listForUser(userId: string): Organization[] {
+  listForUser(userId: string): Promise<Organization[]> {
     return orgRepo.listForUser(userId);
   },
 
-  create(userId: string, input: { name: string; description: string }): Organization {
-    if (orgRepo.findByNameForOwner(input.name, userId)) throw errors.conflict("You already have an organization with that name");
+  async create(userId: string, input: { name: string; description: string }): Promise<Organization> {
+    if (await orgRepo.findByNameForOwner(input.name, userId)) {
+      throw errors.conflict("You already have an organization with that name");
+    }
     return orgRepo.create({ id: newId(), name: input.name, description: input.description, createdBy: userId });
   },
 
-  get(userId: string, orgId: string): Organization {
-    return loadOrgForMember(orgId, userId).org;
+  async get(userId: string, orgId: string): Promise<Organization> {
+    return (await loadOrgForMember(orgId, userId)).org;
   },
 
   summary(userId: string) {
     return orgRepo.summaryForUser(userId);
   },
 
-  listMembers(userId: string, orgId: string): Member[] {
-    loadOrgForMember(orgId, userId);
+  async listMembers(userId: string, orgId: string): Promise<Member[]> {
+    await loadOrgForMember(orgId, userId);
     return orgRepo.listMembers(orgId);
   },
 
-  update(userId: string, orgId: string, input: { name?: string; description?: string }): Organization {
-    const { org } = loadOrgForAdmin(orgId, userId);
+  async update(userId: string, orgId: string, input: { name?: string; description?: string }): Promise<Organization> {
+    const { org } = await loadOrgForAdmin(orgId, userId);
     const name = input.name ?? org.name;
     const description = input.description ?? org.description;
-    const clash = orgRepo.findByNameForOwner(name, org.createdBy);
+    const clash = await orgRepo.findByNameForOwner(name, org.createdBy);
     if (clash && clash.id !== orgId) throw errors.conflict("You already have an organization with that name");
-    return orgRepo.update(orgId, name, description)!;
+    return (await orgRepo.update(orgId, name, description))!;
   },
 
-  delete(userId: string, orgId: string): void {
-    loadOrgForAdmin(orgId, userId);
+  async delete(userId: string, orgId: string): Promise<void> {
+    await loadOrgForAdmin(orgId, userId);
     // Members, boards, and cards are removed by ON DELETE CASCADE.
-    orgRepo.delete(orgId);
+    await orgRepo.delete(orgId);
   },
 
-  invite(userId: string, orgId: string, username: string): Member {
-    loadOrgForAdmin(orgId, userId);
-    const invitee = userRepo.findByUsername(username);
+  async invite(userId: string, orgId: string, username: string): Promise<Member> {
+    await loadOrgForAdmin(orgId, userId);
+    const invitee = await userRepo.findByUsername(username);
     if (!invitee) throw errors.notFound("No registered user with that username");
-    if (orgRepo.findMembership(orgId, invitee.id)) throw errors.conflict("User is already a member");
+    if (await orgRepo.findMembership(orgId, invitee.id)) throw errors.conflict("User is already a member");
     return orgRepo.addMember({ id: newId(), orgId, userId: invitee.id, role: "user" });
   },
 
-  removeMember(actorId: string, orgId: string, targetUserId: string): void {
-    const { membership: actorMembership } = loadOrgForMember(orgId, actorId);
+  async removeMember(actorId: string, orgId: string, targetUserId: string): Promise<void> {
+    const { membership: actorMembership } = await loadOrgForMember(orgId, actorId);
     const isSelf = actorId === targetUserId;
     if (!isSelf && actorMembership.role !== "admin") {
       throw errors.forbidden("Only organization admins can remove members");
     }
-    const target = orgRepo.findMembership(orgId, targetUserId);
+    const target = await orgRepo.findMembership(orgId, targetUserId);
     if (!target) throw errors.notFound("Member not found");
-    if (target.role === "admin" && orgRepo.countAdmins(orgId) <= 1) {
+    if (target.role === "admin" && (await orgRepo.countAdmins(orgId)) <= 1) {
       throw errors.conflict("An organization must keep at least one admin");
     }
-    orgRepo.removeMember(orgId, targetUserId);
+    await orgRepo.removeMember(orgId, targetUserId);
   },
 };

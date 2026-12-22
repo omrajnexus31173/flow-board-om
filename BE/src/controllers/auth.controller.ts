@@ -38,21 +38,21 @@ export async function login(req: Request, res: Response) {
   sendAuth(res, 200, result);
 }
 
-export function refresh(req: Request, res: Response) {
+export async function refresh(req: Request, res: Response) {
   const token = req.cookies?.[config.cookieName];
-  const result = authService.refresh(token, meta(req));
+  const result = await authService.refresh(token, meta(req));
   setRefreshCookie(res, result.refreshToken);
   res.json({ user: toPublicUser(result.user), accessToken: result.accessToken });
 }
 
-export function logout(req: Request, res: Response) {
-  authService.logout(req.cookies?.[config.cookieName]);
+export async function logout(req: Request, res: Response) {
+  await authService.logout(req.cookies?.[config.cookieName]);
   clearRefreshCookie(res);
   res.status(204).end();
 }
 
-export function me(req: Request, res: Response) {
-  const user = userRepo.findById(req.auth!.id);
+export async function me(req: Request, res: Response) {
+  const user = await userRepo.findById(req.auth!.id);
   if (!user) throw errors.unauthorized("User not found");
   res.json({ user: toPublicUser(user) });
 }

@@ -1,4 +1,5 @@
 import { getDb } from "../db/index.js";
+import { isUuid, iso } from "../db/values.js";
 import type { Card, CardStatus } from "../types.js";
 
 interface CardRow {
@@ -8,8 +9,8 @@ interface CardRow {
   status: CardStatus;
   board_id: string;
   created_by: string;
-  created_at: string;
-  updated_at: string;
+  created_at: Date | string;
+  updated_at: Date | string;
 }
 
 function mapCard(row: CardRow): Card {
@@ -20,43 +21,42 @@ function mapCard(row: CardRow): Card {
     status: row.status,
     boardId: row.board_id,
     createdBy: row.created_by,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
+    createdAt: iso(row.created_at),
+    updatedAt: iso(row.updated_at),
   };
 }
 
 export const cardRepo = {
-  create(input: { id: string; boardId: string; title: string; description: string; createdBy: string }): Card {
-    getDb()
-      .prepare(
-        "INSERT INTO cards (id, title, description, status, board_id, created_by) VALUES (?, ?, ?, 'up_next', ?, ?)",
-      )
-      .run(input.id, input.title, input.description, input.boardId, input.createdBy);
-    return this.findById(input.id)!;
+  async create(input: { id: string; boardId: string; title: string; description: string; createdBy: string }): Promise<Card> {
+    await getDb().query(
+      "INSERT INTO cards (id, title, description, status, board_id, created_by) VALUES ($1, $2, $3, 'up_next', $4, $5)",
+      [input.id, input.title, input.description, input.boardId, input.createdBy],
+    );
+    return (await this.findById(input.id))!;
   },
 
-  findById(id: string): Card | null {
-    const row = getDb().prepare("SELECT * FROM cards WHERE id = ?").get(id) as CardRow | undefined;
-    return row ? mapCard(row) : null;
+  async findById(id: string): Promise<Card | null> {
+    if (!isUuid(id)) return null;
+    const rows = await getDb().query<CardRow>("SELECT * FROM cards WHERE id = $1", [id]);
+    return rows[0] ? mapCard(rows[0]) : null;
   },
 
-  listForBoard(boardId: string): Card[] {
-    const rows = getDb()
-      .prepare("SELECT * FROM cards WHERE board_id = ? ORDER BY created_at ASC")
-      .all(boardId) as CardRow[];
+  async listForBoard(boardId: string): Promise<Card[]> {
+    const rows = await getDb().query<CardRow>("SELECT * FROM cards WHERE board_id = $1 ORDER BY created_at ASC", [boardId]);
     return rows.map(mapCard);
   },
 
-  update(id: string, fields: { title: string; description: string; status: CardStatus }): Card | null {
-    getDb()
-      .prepare(
-        "UPDATE cards SET title = ?, description = ?, status = ?, updated_at = datetime('now') WHERE id = ?",
-      )
-      .run(fields.title, fields.description, fields.status, id);
+  async update(id: string, fields: { title: string; description: string; status: CardStatus }): Promise<Card | null> {
+    await getDb().query("UPDATE cards SET title = $1, description = $2, status = $3, updated_at = now() WHERE id = $4", [
+      fields.title,
+      fields.description,
+      fields.status,
+      id,
+    ]);
     return this.findById(id);
   },
 
-  delete(id: string): void {
-    getDb().prepare("DELETE FROM cards WHERE id = ?").run(id);
+  async delete(id: string): Promise<void> {
+    await getDb().query("DELETE FROM cards WHERE id = $1", [id]);
   },
 };

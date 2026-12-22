@@ -22,9 +22,9 @@ members + invite-by-username), boards (CRUD), cards (CRUD + status moves across
 
 ### What required a better implementation (documented, not invented)
 - **Relational DB instead of MongoDB**: the brief mandates a normalized relational schema.
-  We use SQLite (better-sqlite3) for a self-contained, testable runtime, with a
-  PostgreSQL/Supabase migration provided for production. No production Supabase was used
-  (no explicit approval) — the new DB is fully independent.
+  Production uses PostgreSQL (Supabase) through `pg`. Tests and local development run the
+  same SQL on PGlite (PostgreSQL 16 compiled to WebAssembly). An earlier SQLite version was
+  replaced because Vercel's serverless filesystem does not persist.
 - **In-memory `localStorage` access tokens → HTTP-only cookie refresh + in-memory access
   token** with short TTL and silent refresh, eliminating token theft from `localStorage`.
 - **Refresh-token rotation + reuse detection** (rotating hash per session; reuse revokes
@@ -39,11 +39,11 @@ members + invite-by-username), boards (CRUD), cards (CRUD + status moves across
 - **Frontend**: Vite 6, React 18, TypeScript, React Router 7 (declarative `BrowserRouter` with lazy-loaded routes),
   Tailwind CSS v4 (CSS-variable design tokens), Lucide icons, `@dnd-kit` (accessible,
   touch-friendly drag & drop).
-- **Backend**: Node + Express + TypeScript (tsx in dev, compiled for prod), better-sqlite3,
+- **Backend**: Node + Express + TypeScript (tsx in dev, compiled for prod), pg (PostgreSQL),
   bcryptjs (password hashing), jsonwebtoken (access + refresh tokens), helmet, cors,
   cookie-parser, express-rate-limit.
-- **DB**: SQLite via better-sqlite3 (relational, FKs, indexes, migrations). PostgreSQL
-  schema provided for Supabase.
+- **DB**: PostgreSQL (Supabase in production; PGlite for tests and local development).
+  Schema and migrations in `BE/src/db/migrations.ts`, with row level security enabled on every table.
 - **Tests**: Vitest for backend (supertest integration) and frontend (Testing Library +
   jsdom). Playwright config for E2E (run where browsers are available).
 

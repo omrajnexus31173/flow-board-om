@@ -4,8 +4,8 @@ import jwt from "jsonwebtoken";
 import { app, freshDb, registerUser, extractRefreshCookie, auth } from "./helpers.js";
 import { config } from "../src/config.js";
 
-beforeEach(() => {
-  freshDb();
+beforeEach(async () => {
+  await freshDb();
 });
 
 describe("health", () => {
@@ -145,7 +145,7 @@ describe("sessions, refresh rotation, and logout", () => {
   it("rejects a session whose expiry has passed", async () => {
     const user = await registerUser("jack");
     const { getDb } = await import("../src/db/index.js");
-    getDb().prepare("UPDATE sessions SET expires_at = datetime('now', '-1 minute') WHERE user_id = ?").run(user.id);
+    await getDb().query("UPDATE sessions SET expires_at = now() - interval '1 minute' WHERE user_id = $1", [user.id]);
     const me = await request(app).get("/api/auth/me").set(auth(user));
     expect(me.status).toBe(401);
     expect(me.body.error.code).toBe("session_revoked");

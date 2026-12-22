@@ -1,5 +1,6 @@
 import pg from "pg";
 import { migrations } from "./migrations.js";
+import { buildRemoteConnection } from "./tls.js";
 
 /**
  * Database access layer. Production uses PostgreSQL (Supabase) through `pg`.
@@ -108,9 +109,13 @@ export async function openDatabase(url: string, options: OpenOptions = {}): Prom
   if (url.startsWith("postgres://") || url.startsWith("postgresql://")) {
     const host = new URL(url).hostname;
     const local = host === "localhost" || host === "127.0.0.1" || host === "::1";
-    const ssl = local ? undefined : { rejectUnauthorized: true, ...(options.sslCa ? { ca: options.sslCa } : {}) };
     const max = Number(process.env.DB_POOL_MAX) || 5;
-    const pool = new pg.Pool({ connectionString: url, ssl, max, idleTimeoutMillis: 10_000 });
+    // Remote hosts always use verified TLS with the explicit config from buildRemoteConnection.
+    // Passing the URL through untouched would let `sslmode` in the URL replace that config.
+    const conn = local
+      ? { connectionString: url, ssl: undefined }
+      : buildRemoteConnection(url, options.sslCa);
+    const pool = new pg.Pool({ connectionString: conn.connectionString, ssl: conn.ssl, max, idleTimeoutMillis: 10_000 });
     pool.on("error", (err) => console.error("[db] idle client error", err.message));
     return fromPgPool(pool);
   }

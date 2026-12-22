@@ -1,6 +1,7 @@
 import { Router } from "express";
 import rateLimit from "express-rate-limit";
 import { config } from "../config.js";
+import { diagnoseCaCert } from "../db/tls.js";
 import { asyncHandler } from "../lib/http.js";
 import { authenticate } from "../middleware/auth.js";
 import * as auth from "../controllers/auth.controller.js";
@@ -12,7 +13,12 @@ export function buildRouter(options: { authLimit?: number } = {}): Router {
   const api = Router();
 
   api.get("/health", (_req, res) => {
-    res.json({ message: "Flow Board API is running", status: "ok" });
+    // Reports only whether the database CA is configured and parseable. Never the certificate or any secret.
+    res.json({
+      message: "Flow Board API is running",
+      status: "ok",
+      database: { tls: { caCert: diagnoseCaCert(config.databaseCaCert).status } },
+    });
   });
 
   // ---- Auth (rate limited against brute force) ----
